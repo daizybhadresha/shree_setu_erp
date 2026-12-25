@@ -1,0 +1,36 @@
+[build-system]
+# Use setuptools to package the backend for editable development installs.
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# Runtime dependencies for the FastAPI service and PostgreSQL database.
+name = "shree-setu-erp-api"
+version = "0.1.0"
+description = "FastAPI backend for Shree Setu ERP"
+requires-python = ">=3.12"
+dependencies = [
+  "alembic>=1.14",
+  "email-validator>=2.2",
+  "fastapi>=0.115",
+  "psycopg[binary]>=3.2",
+  "pydantic-settings>=2.7",
+  "PyJWT>=2.10",
+  "pwdlib[argon2]>=0.2",
+  "sqlalchemy>=2.0",
+  "uvicorn[standard]>=0.34",
+]
+
+[project.optional-dependencies]
+# Tools used only while developing or testing the backend.
+dev = [
+  "httpx>=0.28",
+  "pytest>=8.3",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+# Tell pytest where backend tests will live.
+testpaths = ["tests"]

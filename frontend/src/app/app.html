@@ -1,0 +1,777 @@
+@if (!token()) {
+  <main class="login-shell">
+    <section class="login-card">
+      <p class="brand">SHREE SETU</p>
+      <h1>Sign in</h1>
+      <p class="muted">Record and review inward receipts.</p>
+      @if (error()) { <div class="error-banner">{{ error() }}</div> }
+      <form (ngSubmit)="login()">
+        <label>Organisation<input [(ngModel)]="organisation" name="organisation" autocomplete="organization"></label>
+        <label>Email<input type="email" [(ngModel)]="loginEmail" name="email" autocomplete="email"></label>
+        <label>Password<input type="password" [(ngModel)]="loginPassword" name="password" autocomplete="current-password"></label>
+        <button type="submit" [disabled]="loginBusy">{{ loginBusy ? 'Signing in...' : 'Sign in' }}</button>
+      </form>
+    </section>
+  </main>
+} @else {
+  <main class="app-shell">
+    <header class="topbar">
+      <div>
+        <span class="brand-mark">S</span>
+        <div class="brand-copy"><strong>Shree Setu</strong></div>
+      </div>
+      <div class="topbar-account">
+        <span class="organisation-chip">{{ organisation }}</span>
+        <span class="topbar-avatar">{{ initials(user()?.display_name ?? 'User') }}</span>
+        <button type="button" class="logout" (click)="logout()">Sign out</button>
+      </div>
+    </header>
+
+    <div class="workspace-layout">
+      <aside class="navigation-sidebar">
+        <p class="sidebar-caption">WORKSPACE</p>
+        <nav aria-label="Main navigation">
+          @for (item of navItems; track item.id) {
+            <button type="button" class="sidebar-link"
+              [class.sidebar-link--active]="activePage() === item.id"
+              [attr.aria-current]="activePage() === item.id ? 'page' : null"
+              (click)="selectPage(item.id)">
+              <svg class="sidebar-icon" viewBox="0 0 24 24" aria-hidden="true">
+                @if (item.id === 'home') { <path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/> }
+                @if (item.id === 'inward') { <path d="M4 5h16l2 11v3H2v-3L4 5Z"/><path d="M2 16h5l2 3h6l2-3h5"/> }
+                @if (item.id === 'outward') { <path d="M3 12h14M11 6l6 6-6 6"/><path d="M19 5h2v14h-2"/> }
+                @if (item.id === 'parties') { <circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5"/> }
+                @if (item.id === 'brokers') { <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/> }
+                @if (item.id === 'entities') { <path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3"/> }
+                @if (item.id === 'items') { <path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h8M8 17h4"/> }
+                @if (item.id === 'factories') { <path d="M3 21V8l6 3V8l6 3V4h6v17Z"/><path d="M7 16h2m3 0h2m3 0h2"/> }
+              </svg>
+              <span>{{ item.label }}</span>
+              @if (item.id === 'inward' && pendingChallans() > 0) {
+                <span class="sidebar-count">{{ pendingChallans() }}</span>
+              }
+            </button>
+          }
+        </nav>
+        <div class="sidebar-user">
+          <span class="user-avatar">{{ initials(user()?.display_name ?? 'User') }}</span>
+          <span><strong>{{ user()?.display_name ?? 'User' }}</strong><small>{{ user()?.role ?? 'user' }}</small></span>
+        </div>
+      </aside>
+
+      <section class="content">
+        @if (loading()) { <p class="muted">Loading...</p> }
+        @if (error()) { <div class="error-banner">{{ error() }}</div> }
+        @if (success()) { <div class="success-banner">{{ success() }}</div> }
+
+        @if (activePage() === 'home') {
+          <section class="page-heading">
+            <div><p>OVERVIEW</p><h1>Inward dashboard</h1><span class="intro-copy">A quick view of goods received and records needing follow-up.</span></div>
+            <button type="button" class="primary" (click)="openModal()">+ Record inward</button>
+          </section>
+
+          <section class="stats-grid" aria-label="Inward statistics">
+            <article class="stat-card">
+              <span class="stat-icon stat-icon--red"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+              <div><small>Total receipts</small><strong>{{ totalReceipts() | number }}</strong><span>records in the workspace</span></div>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon stat-icon--blue"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h3"/></svg></span>
+              <div><small>Received today</small><strong>{{ todayReceipts() | number }}</strong><span>receipts dated today</span></div>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon stat-icon--green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"/><path d="M4 7.5V16l8 5 8-5V7.5M12 12v9"/></svg></span>
+              <div><small>Pieces received</small><strong>{{ totalPieces() | number }}</strong><span>across all receipt bales</span></div>
+            </article>
+            <article class="stat-card">
+              <span class="stat-icon stat-icon--amber"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M12 11v4M12 18h.01"/></svg></span>
+              <div><small>Challan follow-up</small><strong>{{ pendingChallans() | number }}</strong><span>receipts without a challan number</span></div>
+            </article>
+          </section>
+        } @else if (activePage() === 'inward') {
+          <section class="page-heading">
+            <div><p>RECEIVING DESK</p><h1>Inward receipts</h1><span class="intro-copy">Browse all recorded inward entries.</span></div>
+            <button type="button" class="primary" (click)="openModal()">+ Record inward</button>
+          </section>
+        } @else if (activePage() === 'outward') {
+          <section class="page-heading">
+            <div><p>DISPATCH DESK</p><h1>Outward documents</h1><span class="intro-copy">Create linked invoices and bale-tracked delivery challans together.</span></div>
+            <div class="outward-actions">
+              <button type="button" class="primary" (click)="openOutwardForm()">+ Create invoice &amp; delivery challan</button>
+            </div>
+          </section>
+          @if (outwardFormOpen()) {
+            <section class="outward-form-panel">
+              <header><h2>New invoice &amp; delivery challan</h2><button type="button" class="close" (click)="cancelOutwardForm()" [disabled]="outwardSaving()">×</button></header>
+              <div class="form-grid">
+                <label>Category
+                  <span class="readonly-category">Saree</span>
+                </label>
+                <label>Party *
+                  <select [(ngModel)]="outwardForm.party_id" name="outwardParty"
+                    (ngModelChange)="onOutwardPartyChange($event)">
+                    <option value="">Select party</option>
+                    @for (party of parties(); track party.id) { <option [value]="party.id">{{ party.name }}</option> }
+                  </select>
+                </label>
+                <label>Legal entity *
+                  <select [(ngModel)]="outwardForm.entity_id" name="outwardEntity">
+                    <option value="">Select legal entity</option>
+                    @for (entity of activeLegalEntities(); track entity.id) {
+                      <option [value]="entity.id">{{ entity.legal_name }} · {{ entity.pan }}</option>
+                    }
+                  </select>
+                </label>
+                <label>Document date *
+                  <input type="date" [(ngModel)]="outwardForm.document_date" name="outwardDate"
+                    (ngModelChange)="onOutwardDateChange()">
+                </label>
+                <div class="outward-lines">
+                  <div class="outward-lines-heading">
+                    <h3>Items on both documents</h3>
+                    <button type="button" class="text-link" (click)="addOutwardLine()">+ Add line</button>
+                  </div>
+                  @for (line of outwardLines; track $index; let i = $index) {
+                    <div class="outward-line">
+                      <label>Inward challan / bale *
+                        <select [(ngModel)]="line.receipt_line_id" [name]="'outwardBale' + i"
+                          (ngModelChange)="onOutwardReceiptLineChange(line)">
+                          <option value="">Select parcel</option>
+                          @for (stock of availableStockForParty(); track stock.receipt_line_id) {
+                            <option [value]="stock.receipt_line_id">{{ stockLabel(stock) }}</option>
+                          }
+                        </select>
+                      </label>
+                      <label>Item *
+                        <select [(ngModel)]="line.item_id" [name]="'outwardItem' + i"
+                          (ngModelChange)="onOutwardItemChange(line)">
+                          <option value="">Select item</option>
+                          @for (item of itemsForOutwardLine(line); track item.id) {
+                            <option [value]="item.id">{{ itemDisplayName(item) }}</option>
+                          }
+                          <option [value]="rejectReturnItemId">Reject Return</option>
+                        </select>
+                      </label>
+                      <label>Quantity *<input type="number" min="1" step="1"
+                        [max]="outwardLineAvailableQuantity(line)" [(ngModel)]="line.quantity" [name]="'outwardQty' + i"></label>
+                      <label>Unit rate *<input type="number" min="0" step="0.01" [(ngModel)]="line.unit_rate"
+                        [readonly]="line.item_id === rejectReturnItemId" [name]="'outwardRate' + i"></label>
+                      <label>Tax %<input type="number" min="0" max="100" step="0.01" [(ngModel)]="line.tax_rate"
+                        [readonly]="line.item_id === rejectReturnItemId" [name]="'outwardTax' + i"></label>
+                      @if (outwardLines.length > 1) {
+                        <button type="button" class="remove-line" (click)="removeOutwardLine(i)" [attr.aria-label]="'Remove line ' + (i + 1)">Remove</button>
+                      }
+                    </div>
+                  }
+                </div>
+                <label class="full">Notes<textarea [(ngModel)]="outwardForm.notes" name="outwardNotes" rows="2"></textarea></label>
+              </div>
+              <footer>
+                <button type="button" class="secondary" (click)="cancelOutwardForm()" [disabled]="outwardSaving()">Cancel</button>
+                <button type="button" class="primary" (click)="saveOutwardDocuments()" [disabled]="outwardSaving()">{{ outwardSaving() ? 'Saving...' : 'Save &amp; preview both' }}</button>
+              </footer>
+            </section>
+          }
+          <div class="toolbar"><span>{{ outwardDocuments().length }} documents</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Document</th><th>Number</th><th>Date</th><th>Legal entity</th><th>Party</th><th>Amount</th><th>Print / PDF</th></tr></thead>
+              <tbody>
+                @for (document of outwardDocuments(); track document.id) {
+                  <tr>
+                    <td>{{ documentTypeName(document.document_type) }}</td>
+                    <td><strong>{{ document.document_number }}</strong></td>
+                    <td>{{ document.document_date | date:'mediumDate' }}</td>
+                    <td>{{ document.entity_name }}</td>
+                    <td>{{ document.party_name }}</td>
+                    <td>{{ document.document_type === 'SUPPLIER_INVOICE' ? (document.grand_total | currency:'INR':'symbol':'1.2-2') : '—' }}</td>
+                    <td><button type="button" class="text-link" (click)="printOutwardDocument(document)">Preview / Print</button></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7" class="empty">No outward documents created.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else if (activePage() === 'parties') {
+          <section class="page-heading">
+            <div><p>BUSINESS DIRECTORY</p><h1>Parties</h1><span class="intro-copy">Manage party details and agreed processing rates.</span></div>
+          </section>
+          <div class="party-tabs" role="tablist" aria-label="Party sections">
+            <button type="button" role="tab" [attr.aria-selected]="partyTab() === 'overview'"
+              [class.party-tab--active]="partyTab() === 'overview'" (click)="partyTab.set('overview')">
+              Overview
+            </button>
+            <button type="button" role="tab" [attr.aria-selected]="partyTab() === 'rates'"
+              [class.party-tab--active]="partyTab() === 'rates'" (click)="partyTab.set('rates')">
+              Rates
+            </button>
+          </div>
+          @if (partyTab() === 'overview') {
+            <app-master-data-panel
+              title="Parties"
+              [fields]="partyFields"
+              [entries]="partyPanelEntries()"
+              [model]="partyForm"
+              [saving]="partySaving()"
+              [canEdit]="user()?.role === 'admin'"
+              [editing]="editingPartyId() !== null"
+              [submitLabel]="editingPartyId() ? 'Update party' : 'Add party'"
+              listLabel="Saved parties"
+              emptyLabel="No parties yet."
+              (save)="saveParty()"
+              (edit)="editParty($event.id)"
+              (cancel)="cancelPartyEdit()">
+            </app-master-data-panel>
+          } @else {
+            <section class="party-rates-panel">
+              <header class="party-rates-heading">
+                <div>
+                  <span class="rate-eyebrow">PRICE BOOK</span>
+                  <h2>Party item rates</h2>
+                  <p>Set the agreed processing price for an item. Invoice rates are prefilled from here.</p>
+                </div>
+                <span class="rate-currency">INR ₹</span>
+              </header>
+              <div class="rate-select-grid">
+                <label class="rate-party-select">Party
+                  <select [ngModel]="selectedRatePartyId()" (ngModelChange)="selectRateParty($event)" name="rateParty">
+                    <option value="">Select party</option>
+                    @for (party of parties(); track party.id) {
+                      <option [value]="party.id">{{ party.name }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="rate-party-select">Category
+                  <select [ngModel]="selectedRateCategory()" (ngModelChange)="selectRateCategory($event)" name="rateCategory">
+                    <option value="">Select category</option>
+                    @for (category of itemCategories(); track category) {
+                      <option [value]="category">{{ category }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="rate-party-select">Item
+                  <select [ngModel]="selectedRateItemId()" (ngModelChange)="selectRateItem($event)" name="rateItem"
+                    [disabled]="!selectedRateCategory()">
+                    <option value="">Select item</option>
+                    @for (item of itemsForRateCategory(); track item.id) {
+                      <option [value]="item.id">{{ itemDisplayName(item) }}</option>
+                    }
+                  </select>
+                </label>
+              </div>
+              @if (selectedRatePartyId() && selectedRateCategory() && selectedRateItemId()) {
+                <section class="rate-editor">
+                  <div class="rate-editor-title">
+                    <span>EDIT AGREED RATE</span>
+                    <strong>{{ itemName(selectedRateItemId()) }}</strong>
+                  </div>
+                  <div class="rate-editor-fields">
+                    <label>Agreed rate (₹)
+                      <input type="number" min="0" step="0.01" [(ngModel)]="partyItemRateForm.agreed_rate" name="agreedRate">
+                    </label>
+                    <label>Effective from
+                      <input type="date" [(ngModel)]="partyItemRateForm.effective_from" name="rateEffectiveFrom">
+                    </label>
+                    <label class="rate-active-toggle">
+                      <input type="checkbox" [(ngModel)]="partyItemRateForm.is_active" name="rateActive">
+                      Active for new invoices
+                    </label>
+                    @if (user()?.role === 'admin') {
+                      <button type="button" class="primary" (click)="savePartyItemRate()" [disabled]="rateSaving()">
+                        {{ rateSaving() ? 'Saving...' : 'Save rate' }}
+                      </button>
+                    }
+                  </div>
+                </section>
+              }
+              @if (!selectedRatePartyId()) {
+                <div class="party-rates-empty">
+                  <strong>Select a party</strong>
+                  <span>Choose a party, category, and item to set its agreed rate.</span>
+                </div>
+              } @else if (!itemCategories().length) {
+                <div class="party-rates-empty">
+                  <strong>No items yet</strong>
+                  <span>Add products in the Items section before setting party rates.</span>
+                </div>
+              }
+              @if (selectedRatePartyId() && selectedRateCategory()) {
+                <div class="rate-list-heading">
+                  <div><h3>Saved rates</h3><span>{{ selectedRateCategory() }} items for this party</span></div>
+                  <span class="rate-item-count">{{ ratesForSelectedPartyAndCategory().length }} rates</span>
+                </div>
+                <div class="party-rate-list">
+                  @for (rate of ratesForSelectedPartyAndCategory(); track rate.item_id) {
+                    <button type="button" class="saved-rate-row"
+                      (click)="selectRateItem(rate.item_id)">
+                      <span class="saved-rate-item">{{ itemName(rate.item_id) }}</span>
+                      <span class="saved-rate-date">From {{ rate.effective_from | date:'mediumDate' }}</span>
+                      <strong>{{ rate.agreed_rate | currency:'INR':'symbol':'1.2-2' }}</strong>
+                      <span class="rate-status" [class.rate-status--inactive]="!rate.is_active">
+                        {{ rate.is_active ? 'Active' : 'Inactive' }}
+                      </span>
+                    </button>
+                  } @empty {
+                    <p class="party-rates-empty">No saved rates for this category yet.</p>
+                  }
+                </div>
+              }
+            </section>
+          }
+        } @else if (activePage() === 'items') {
+          <section class="page-heading">
+            <div><p>PRODUCT CATALOG</p><h1>Item Master</h1><span class="intro-copy">Manage products, categories, descriptions, and base units used on receipts and invoices.</span></div>
+          </section>
+          <div class="party-tabs" role="tablist" aria-label="Item master sections">
+            <button type="button" role="tab" [attr.aria-selected]="itemMasterTab() === 'items'"
+              [class.party-tab--active]="itemMasterTab() === 'items'" (click)="itemMasterTab.set('items')">
+              Items
+            </button>
+            <button type="button" role="tab" [attr.aria-selected]="itemMasterTab() === 'categories'"
+              [class.party-tab--active]="itemMasterTab() === 'categories'" (click)="itemMasterTab.set('categories')">
+              Categories
+            </button>
+          </div>
+          @if (itemMasterTab() === 'items') {
+            @if (!categories().length) {
+              <p class="party-rates-empty">Create a category in the Categories tab before adding items.</p>
+            }
+            <app-master-data-panel
+              title="Item master"
+              [fields]="itemFields"
+              [entries]="itemPanelEntries()"
+              [model]="itemForm"
+              [saving]="itemSaving()"
+              [canEdit]="user()?.role === 'admin'"
+              [editing]="editingItemId() !== null"
+              [submitLabel]="editingItemId() ? 'Update item' : 'Add item'"
+              listLabel="Saved items"
+              emptyLabel="No items yet."
+              (save)="saveItem()"
+              (edit)="editItem($event.id)"
+              (cancel)="cancelItemEdit()">
+            </app-master-data-panel>
+          } @else {
+            <app-master-data-panel
+              title="Item categories"
+              caption="PRODUCT CATALOG"
+              [fields]="itemCategoryFields"
+              [entries]="itemCategoryPanelEntries()"
+              [model]="itemCategoryForm"
+              [saving]="itemCategorySaving()"
+              [canEdit]="false"
+              submitLabel="Add category"
+              listLabel="Available categories"
+              emptyLabel="No categories yet."
+              (save)="saveItemCategory()">
+            </app-master-data-panel>
+          }
+        } @else if (activePage() === 'brokers') {
+          <section class="page-heading">
+            <div><p>BUSINESS DIRECTORY</p><h1>Brokers</h1><span class="intro-copy">Manage brokers that can be assigned as a party's default broker.</span></div>
+          </section>
+          <app-master-data-panel
+            title="Brokers"
+            [fields]="brokerFields"
+            [entries]="brokerPanelEntries()"
+            [model]="brokerForm"
+            [saving]="brokerSaving()"
+            [canEdit]="user()?.role === 'admin'"
+            [editing]="editingBrokerId() !== null"
+            [submitLabel]="editingBrokerId() ? 'Update broker' : 'Add broker'"
+            listLabel="Saved brokers"
+            emptyLabel="No brokers yet."
+            (save)="saveBroker()"
+            (edit)="editBroker($event.id)"
+            (cancel)="cancelBrokerEdit()">
+          </app-master-data-panel>
+        } @else if (activePage() === 'entities') {
+          <section class="page-heading">
+            <div><p>ORGANISATION SETUP</p><h1>Legal entities</h1><span class="intro-copy">Manage legal identities available to this organisation. Select one when creating an outward document.</span></div>
+          </section>
+          <app-master-data-panel
+            title="Legal entities"
+            [fields]="legalEntityFields"
+            [entries]="legalEntityPanelEntries()"
+            [model]="legalEntityForm"
+            [saving]="legalEntitySaving()"
+            [canEdit]="user()?.role === 'admin'"
+            [editing]="editingLegalEntityId() !== null"
+            [submitLabel]="editingLegalEntityId() ? 'Update entity' : 'Add entity'"
+            listLabel="Organisation entities"
+            emptyLabel="No legal entities yet."
+            (save)="saveLegalEntity()"
+            (edit)="editLegalEntity($event.id)"
+            (cancel)="cancelLegalEntityEdit()">
+          </app-master-data-panel>
+        } @else {
+          <section class="page-heading">
+            <div><p>WORKSPACE DIRECTORY</p><h1>Factories</h1><span class="intro-copy">Manage receiving locations and their addresses.</span></div>
+          </section>
+          <app-master-data-panel
+            title="Factories"
+            [fields]="factoryFields"
+            [entries]="factoryPanelEntries()"
+            [model]="factoryForm"
+            [saving]="factorySaving()"
+            [canEdit]="user()?.role === 'admin'"
+            [editing]="editingFactoryId() !== null"
+            [submitLabel]="editingFactoryId() ? 'Update factory' : 'Add factory'"
+            listLabel="Saved factories"
+            emptyLabel="No factories yet."
+            (save)="saveFactory()"
+            (edit)="editFactory($event.id)"
+            (cancel)="cancelFactoryEdit()">
+          </app-master-data-panel>
+        }
+
+        @if (activePage() === 'home' || activePage() === 'inward') {
+          @if (activePage() === 'home') {
+            <div class="section-heading">
+              <div><p>RECEIVING DESK</p><h2>Recent inward receipts</h2></div>
+              <button type="button" class="text-link" (click)="selectPage('inward')">View all receipts <span aria-hidden="true">→</span></button>
+            </div>
+          } @else {
+            <div class="toolbar">
+              <input type="search" [value]="search()" (input)="search.set($any($event.target).value)" placeholder="Search receipt or party">
+              <span>{{ filteredReceipts().length }} records</span>
+            </div>
+          }
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Receipt</th><th>Category</th><th>Party</th><th>Date</th><th>LR</th><th>Bale number</th><th>Total quantity</th><th>Challan</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                @for (receipt of activePage() === 'home' ? filteredReceipts().slice(0, 6) : filteredReceipts(); track receipt.id) {
+                  <tr>
+                    <td><strong>{{ receipt.receipt_number }}</strong></td>
+                    <td>Saree</td>
+                    <td>{{ partyName(receipt.party_id) }}</td>
+                    <td>{{ receipt.receipt_date }}</td>
+                    <td>{{ receipt.lr_number }}</td>
+                    <td class="bale-quantity-cell">
+                      <div class="bale-quantity-list">
+                        @for (line of receipt.lines; track line.id) {
+                          <span class="bale-quantity-display">{{ line.bale_number }} × {{ line.quantity_received }}</span>
+                        }
+                      </div>
+                    </td>
+                    <td>{{ receipt.total_item_quantity != null ? (receipt.total_item_quantity | number) : '—' }}</td>
+                    <td>
+                      <span class="challan-pill" [class.challan-pill--pending]="!receipt.challan_number">{{ receipt.challan_number || 'Pending' }}</span>
+                      @if (receipt.challan_date) { <small class="challan-date">{{ receipt.challan_date | date:'mediumDate' }}</small> }
+                    </td>
+                    <td><button type="button" class="text-link" (click)="openChallanEditor(receipt)">Edit parcel</button></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="9" class="empty">No inward receipts recorded.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    </div>
+  </main>
+
+  @if (modal()) {
+    <div class="backdrop" (click)="closeModal()">
+      <section class="modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+        <header>
+          <h2>Record inward</h2>
+          <button type="button" class="close" (click)="closeModal()" [disabled]="saving()">×</button>
+        </header>
+
+        <div class="form-grid">
+          <label>Category
+            <span class="readonly-category">Saree</span>
+          </label>
+          <label>Party *
+            <select [(ngModel)]="form.party_id" name="party"><option value="">Select party</option>@for (party of parties(); track party.id) { <option [value]="party.id">{{ party.name }}</option> }</select>
+          </label>
+          <label>Factory *
+            <select [(ngModel)]="form.factory_id" name="factory"><option value="">Select factory</option>@for (factory of factories(); track factory.id) { <option [value]="factory.id">{{ factory.name }}</option> }</select>
+          </label>
+          <label>Receipt date *<input type="date" [(ngModel)]="form.receipt_date" name="receiptDate"></label>
+          <div class="bale-quantity-row">
+            <label>Bale number *
+              <div class="bale-input-row">
+                <input [(ngModel)]="form.bale_number" name="baleNumber" placeholder="303">
+                <span class="quantity-multiplier" aria-hidden="true">X</span>
+                <input type="number" min="1" [(ngModel)]="form.quantity_received" name="quantity" aria-label="Bale quantity" placeholder="3">
+              </div>
+            </label>
+          </div>
+          <label>LR number *<input [(ngModel)]="form.lr_number" name="lrNumber"></label>
+          <label>Challan number *<input [(ngModel)]="form.challan_number" name="challanNumber"></label>
+          <label>Challan date *<input type="date" [(ngModel)]="form.challan_date" name="challanDate"></label>
+          <section class="receipt-item-details">
+            <div class="receipt-item-details-heading">
+              <div><h3>Item details <span>Optional</span></h3><p>Add item quantities to calculate the total automatically.</p></div>
+              <button type="button" class="text-link" (click)="addReceiptItemLine()">+ Add item</button>
+            </div>
+            @for (detail of form.item_details; track $index; let i = $index) {
+              <div class="receipt-item-row">
+                <label>Item *
+                  <select [(ngModel)]="detail.item_id" [name]="'receiptItem' + i">
+                    <option value="">Select item</option>
+                    @for (item of selectableSareeItems(); track item.id) { <option [value]="item.id">{{ itemDisplayName(item) }}</option> }
+                  </select>
+                </label>
+                <label>Quantity (pieces) *
+                  <input type="number" min="1" step="1" [(ngModel)]="detail.quantity" [name]="'receiptItemQuantity' + i">
+                </label>
+                <button type="button" class="remove-line" (click)="removeReceiptItemLine(i)" [attr.aria-label]="'Remove item ' + (i + 1)">Remove</button>
+              </div>
+            }
+          </section>
+          <label>Total quantity *
+            @if (form.item_details.length) {
+              <input type="number" [value]="receiptItemTotal(form.item_details)" readonly>
+            } @else {
+              <input type="number" min="1" [(ngModel)]="form.total_item_quantity" name="totalItemQuantity">
+              <small>Enter the total if you skip item details.</small>
+            }
+          </label>
+          <label class="full">Notes<textarea [(ngModel)]="form.notes" name="notes" rows="3"></textarea></label>
+        </div>
+
+        @if (error()) { <div class="error-banner modal-error">{{ error() }}</div> }
+        <footer>
+          <button type="button" class="secondary" (click)="closeModal()" [disabled]="saving()">Cancel</button>
+          <button type="button" class="primary" (click)="saveReceipt()" [disabled]="saving()">{{ saving() ? 'Saving...' : 'Record inward' }}</button>
+        </footer>
+      </section>
+    </div>
+  }
+
+  @if (editingReceiptId()) {
+    <div class="backdrop" (click)="closeChallanEditor()">
+      <section class="modal challan-modal" role="dialog" aria-modal="true" aria-labelledby="challan-modal-title" (click)="$event.stopPropagation()">
+        <header>
+          <h2 id="challan-modal-title">Edit inward parcel</h2>
+          <button type="button" class="close" (click)="closeChallanEditor()" [disabled]="challanSaving()">×</button>
+        </header>
+        <div class="form-grid">
+          <label>Category
+            <span class="readonly-category">Saree</span>
+          </label>
+          <label>Party *
+            <select [(ngModel)]="editReceiptForm.party_id" name="editParty"><option value="">Select party</option>@for (party of parties(); track party.id) { <option [value]="party.id">{{ party.name }}</option> }</select>
+          </label>
+          <label>Factory *
+            <select [(ngModel)]="editReceiptForm.factory_id" name="editFactory"><option value="">Select factory</option>@for (factory of factories(); track factory.id) { <option [value]="factory.id">{{ factory.name }}</option> }</select>
+          </label>
+          <label>Receipt date *<input type="date" [(ngModel)]="editReceiptForm.receipt_date" name="editReceiptDate"></label>
+          <div class="bale-quantity-row">
+            <label>Bale number *
+              <div class="bale-input-row">
+                <input [(ngModel)]="editReceiptForm.bale_number" name="editBaleNumber" maxlength="100">
+                <span class="quantity-multiplier" aria-hidden="true">X</span>
+                <input type="number" min="1" [(ngModel)]="editReceiptForm.quantity_received" name="editQuantity" aria-label="Bale quantity">
+              </div>
+            </label>
+          </div>
+          <label>LR number *<input [(ngModel)]="editReceiptForm.lr_number" name="editLrNumber" maxlength="100"></label>
+          <label>Challan number *<input [(ngModel)]="editReceiptForm.challan_number" name="editChallanNumber" maxlength="100"></label>
+          <label>Challan date *<input type="date" [(ngModel)]="editReceiptForm.challan_date" name="editChallanDate"></label>
+          <section class="receipt-item-details">
+            <div class="receipt-item-details-heading">
+              <div><h3>Item details <span>Optional</span></h3><p>Add item quantities to calculate the total automatically.</p></div>
+              <button type="button" class="text-link" (click)="addReceiptItemLine(true)">+ Add item</button>
+            </div>
+            @for (detail of editReceiptForm.item_details; track $index; let i = $index) {
+              <div class="receipt-item-row">
+                <label>Item *
+                  <select [(ngModel)]="detail.item_id" [name]="'editReceiptItem' + i">
+                    <option value="">Select item</option>
+                    @for (item of selectableSareeItems(); track item.id) { <option [value]="item.id">{{ itemDisplayName(item) }}</option> }
+                  </select>
+                </label>
+                <label>Quantity (pieces) *
+                  <input type="number" min="1" step="1" [(ngModel)]="detail.quantity" [name]="'editReceiptItemQuantity' + i">
+                </label>
+                <button type="button" class="remove-line" (click)="removeReceiptItemLine(i, true)" [attr.aria-label]="'Remove item ' + (i + 1)">Remove</button>
+              </div>
+            }
+          </section>
+          <label>Total quantity *
+            @if (editReceiptForm.item_details.length) {
+              <input type="number" [value]="receiptItemTotal(editReceiptForm.item_details)" readonly>
+            } @else {
+              <input type="number" min="1" [(ngModel)]="editReceiptForm.total_item_quantity" name="editTotalItemQuantity">
+              <small>Enter the total if you skip item details.</small>
+            }
+          </label>
+          <label class="full">Notes<textarea [(ngModel)]="editReceiptForm.notes" name="editNotes" rows="3"></textarea></label>
+        </div>
+        @if (error()) { <div class="error-banner modal-error">{{ error() }}</div> }
+        <footer>
+          @if (user()?.role === 'admin' || user()?.role === 'inventory') {
+            <button type="button" class="danger-button" (click)="deleteParcel()" [disabled]="challanSaving()">Delete parcel</button>
+          }
+          <span class="modal-footer-spacer"></span>
+          <button type="button" class="secondary" (click)="closeChallanEditor()" [disabled]="challanSaving()">Cancel</button>
+          <button type="button" class="primary" (click)="saveChallan()" [disabled]="challanSaving()">{{ challanSaving() ? 'Saving...' : 'Save changes' }}</button>
+        </footer>
+      </section>
+    </div>
+  }
+
+  @if (printDocuments().length) {
+    <section class="print-document">
+      <div class="print-toolbar">
+        <button type="button" class="secondary" (click)="closePrintDocument()">Close preview</button>
+        <span>Both saved documents are ready.</span>
+        <button type="button" class="primary" (click)="printOutwardDocuments()">Print / Save as PDF</button>
+      </div>
+      @for (document of printDocuments(); track document.id) {
+        <div class="outward-print-page">
+        @if (document.document_type === 'SUPPLIER_INVOICE') {
+        <div class="tax-invoice">
+          <header class="tax-invoice-header">
+            <div class="tax-gstin">
+              <strong>GSTIN:</strong>
+              <span>{{ document.entity_gstin || '—' }}</span>
+            </div>
+            <div class="tax-company">
+              <strong>{{ document.entity_name }}</strong>
+              <span>PAN: {{ document.entity_pan }}</span>
+              <h1>TAX INVOICE</h1>
+            </div>
+            <div class="tax-original">Original Copy</div>
+          </header>
+
+          <section class="tax-party">
+            <h2>Party Details:</h2>
+            <div class="tax-party-grid">
+              <div>
+                <strong>Name:</strong> {{ document.party_name }}
+              </div>
+              <div class="tax-invoice-number">
+                <strong>Invoice Number:</strong> {{ document.document_number }}
+              </div>
+              <div>
+                <strong>Delivery Challan:</strong> {{ document.delivery_challan_number || '—' }}
+              </div>
+              <div>
+                <strong>GSTIN:</strong> {{ document.party_gst_number || '—' }}
+              </div>
+              <div>
+                <strong>Date:</strong> {{ document.document_date | date:'dd.MM.yyyy' }}
+              </div>
+            </div>
+          </section>
+
+          <table class="tax-line-table">
+            <thead>
+              <tr>
+                <th class="tax-col-no">Sr. No.</th>
+                <th>Item Description</th>
+                <th class="tax-col-qty">Qty</th>
+                <th class="tax-col-rate">Price</th>
+                <th class="tax-col-amount">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (line of document.lines; track line.id; let i = $index) {
+                <tr>
+                  <td class="tax-col-no">{{ i + 1 }}</td>
+                  <td>{{ line.item_name }}</td>
+                  <td class="tax-col-qty">{{ line.quantity }}</td>
+                  <td class="tax-col-rate">{{ line.unit_rate | currency:'INR':'symbol':'1.2-2' }}</td>
+                  <td class="tax-col-amount">{{ line.line_subtotal | currency:'INR':'symbol':'1.2-2' }}</td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2" class="tax-labour">LABOUR JOB ONLY</td>
+                <td class="tax-col-qty"><strong>{{ outwardQuantityTotal(document) }}</strong></td>
+                <td><strong>Total Qty.</strong></td>
+                <td class="tax-col-amount">{{ document.subtotal | currency:'INR':'symbol':'1.2-2' }}</td>
+              </tr>
+            </tfoot>
+          </table>
+
+          <section class="tax-summary">
+            <div class="tax-summary-spacer"></div>
+            <table>
+              <tbody>
+                <tr><td>Total</td><td>{{ document.subtotal | currency:'INR':'symbol':'1.2-2' }}</td></tr>
+                <tr><td>SGST</td><td>{{ (document.tax_total / 2) | currency:'INR':'symbol':'1.2-2' }}</td></tr>
+                <tr><td>CGST</td><td>{{ (document.tax_total / 2) | currency:'INR':'symbol':'1.2-2' }}</td></tr>
+                <tr><td>Round off</td><td>{{ 0 | currency:'INR':'symbol':'1.2-2' }}</td></tr>
+              </tbody>
+              <tfoot>
+                <tr><td>Net Amount</td><td>{{ document.grand_total | currency:'INR':'symbol':'1.2-2' }}</td></tr>
+              </tfoot>
+            </table>
+          </section>
+
+          <footer class="tax-footer">
+            <div class="tax-bank">
+              <strong>PAN:</strong> {{ document.entity_pan }}<br>
+              <strong>Bank Details</strong><br>
+              <span>Bank details are not stored in this document.</span>
+            </div>
+            <div class="tax-terms">
+              <strong>Terms &amp; Conditions</strong>
+              <ol>
+                <li>Goods once sold will not be taken back.</li>
+                <li>Interest at 18% p.a. will be charged if payment is not made within 1 month.</li>
+                <li>Subject to local jurisdiction only.</li>
+              </ol>
+            </div>
+            <div class="tax-signatures">
+              <div>
+                <strong>Receiver's Signature</strong>
+                <span></span>
+              </div>
+              <div>
+                <strong>For {{ document.entity_name }}</strong>
+                <span></span>
+                <small>Authorised Signatory</small>
+              </div>
+            </div>
+          </footer>
+          @if (document.notes) { <p class="tax-notes"><strong>Notes:</strong> {{ document.notes }}</p> }
+        </div>
+      } @else {
+        <header class="print-header">
+          <p>Delivery Challan</p>
+          <h1>{{ document.entity_name }}</h1>
+          @if (document.entity_address) { <span>{{ document.entity_address }}</span> }
+          @if (document.entity_mobile_number) { <span>Mobile: {{ document.entity_mobile_number }}</span> }
+          <div class="print-number">
+            <strong>Challan No.: {{ document.document_number }}</strong>
+            <span>Date of generation: {{ document.document_date | date:'dd.MM.yyyy' }}</span>
+          </div>
+        </header>
+        <section class="print-parties">
+          <div>
+            <h2>Party</h2>
+            <strong>{{ document.party_name }}</strong>
+            @if (document.party_address) { <span>{{ document.party_address }}</span> }
+          </div>
+        </section>
+        <table class="print-table">
+          <thead><tr><th>#</th><th>Item</th><th>Quantity</th></tr></thead>
+          <tbody>
+            @for (line of document.lines; track line.id; let i = $index) {
+              <tr><td>{{ i + 1 }}</td><td>{{ line.is_reject_return ? 'Reject Return' : line.item_name }}</td><td>{{ line.quantity | number }}</td></tr>
+            }
+            <tr class="print-total-row"><th colspan="2">Total quantity</th><th>{{ outwardQuantityTotal(document) | number }}</th></tr>
+          </tbody>
+        </table>
+        @if (document.notes) { <p class="print-notes"><strong>Notes:</strong> {{ document.notes }}</p> }
+        <footer class="print-signatures"><span>Prepared by</span><span>Received by</span><span>Authorised signatory</span></footer>
+      }
+        </div>
+      }
+    </section>
+  }
+}

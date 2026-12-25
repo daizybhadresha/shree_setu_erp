@@ -1,0 +1,223 @@
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Injectable, inject, isDevMode } from '@angular/core';
+import { Observable } from 'rxjs';
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: 'bearer';
+  user: User;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  role: 'admin' | 'inventory' | 'staff';
+  is_active: boolean;
+}
+
+export interface Party {
+  id: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  gst_number: string | null;
+  broker_id?: string | null;
+  is_active: boolean;
+}
+export interface Broker {
+  id: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  is_active: boolean;
+}
+export interface Factory { id: string; name: string; address: string | null; is_active: boolean; }
+export interface Item {
+  id: string;
+  parent_item_id: string | null;
+  name: string;
+  category_id: string;
+  category: string;
+  description: string | null;
+  base_uom: string;
+  is_active: boolean;
+}
+export interface ItemCategory {
+  id: string;
+  name: string;
+  is_active: boolean;
+}
+export interface LegalEntity {
+  id: string;
+  legal_name: string;
+  address: string | null;
+  mobile_number: string | null;
+  pan: string;
+  gstin: string | null;
+  entity_type: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface PartyItemRate {
+  id?: string;
+  party_id: string;
+  item_id: string;
+  agreed_rate: number;
+  effective_from: string;
+  is_active: boolean;
+}
+
+export interface ReceiptLine {
+  id: string;
+  item_id: string | null;
+  bale_number: string;
+  quantity_received: number;
+  item_details: ReceiptItemDetail[];
+}
+export interface ReceiptItemDetail {
+  id: string;
+  item_id: string;
+  item_name: string;
+  quantity: number;
+}
+
+export interface Receipt {
+  id: string;
+  receipt_number: string;
+  factory_id: string;
+  party_id: string;
+  receipt_date: string;
+  lr_number: string;
+  challan_number: string | null;
+  challan_date: string | null;
+  total_item_quantity?: number | null;
+  notes: string | null;
+  lines: ReceiptLine[];
+}
+
+export interface AvailableStock {
+  receipt_line_id: string;
+  item_id: string | null;
+  item_name: string;
+  bale_number: string;
+  receipt_number: string;
+  receipt_date: string;
+  party_id: string;
+  party_name: string;
+  lr_number: string;
+  challan_number: string | null;
+  challan_date: string | null;
+  received_quantity: number;
+  available_quantity: number;
+  invoice_available_quantity: number;
+  paired_available_quantity: number;
+  item_details: AvailableStockItem[];
+}
+
+export interface AvailableStockItem {
+  item_id: string;
+  item_name: string;
+  quantity: number;
+  invoice_available_quantity: number;
+  delivery_available_quantity: number;
+  paired_available_quantity: number;
+}
+
+export interface PairedOutwardResponse {
+  invoice: OutwardDocument;
+  delivery_challan: OutwardDocument;
+}
+
+export interface OutwardDocumentLine {
+  id: string;
+  item_id: string | null;
+  receipt_line_id: string | null;
+  item_name: string;
+  bale_number: string | null;
+  source_challan_number: string | null;
+  is_reject_return: boolean;
+  quantity: number;
+  unit_rate: number;
+  tax_rate: number;
+  line_subtotal: number;
+  tax_amount: number;
+  line_total: number;
+}
+
+export interface OutwardDocument {
+  id: string;
+  document_type: 'SUPPLIER_INVOICE' | 'DELIVERY_CHALLAN';
+  document_number: string;
+  document_date: string;
+  due_date: string | null;
+  entity_id: string;
+  entity_name: string;
+  entity_address: string | null;
+  entity_mobile_number: string | null;
+  entity_pan: string;
+  entity_gstin: string | null;
+  entity_type: string;
+  delivery_challan_number: string | null;
+  party_id: string;
+  party_name: string;
+  party_address: string | null;
+  party_phone: string | null;
+  party_gst_number: string | null;
+  subtotal: number;
+  tax_total: number;
+  grand_total: number;
+  notes: string | null;
+  lines: OutwardDocumentLine[];
+}
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  private readonly http = inject(HttpClient);
+  readonly baseUrl = this.resolveBaseUrl();
+
+  private resolveBaseUrl(): string {
+    const configured = (globalThis as { __SHREE_SETU_API__?: string }).__SHREE_SETU_API__?.trim();
+    if (configured) {
+      const baseUrl = configured.replace(/\/+$/, '');
+      if (!isDevMode() && !baseUrl.startsWith('https://')) {
+        throw new Error('The production API URL must use HTTPS.');
+      }
+      return baseUrl;
+    }
+    return '/api';
+  }
+
+  private headers(): HttpHeaders {
+    const token = localStorage.getItem('shree_setu_token');
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
+
+  login(organisationSlug: string, email: string, password: string): Observable<LoginResponse> {
+    return this.http.post<LoginResponse>(`${this.baseUrl}/auth/login`, {
+      organisation_slug: organisationSlug,
+      email,
+      password,
+    });
+  }
+
+  get<T>(path: string): Observable<T> {
+    return this.http.get<T>(`${this.baseUrl}${path}`, { headers: this.headers() });
+  }
+
+  post<T>(path: string, body: unknown): Observable<T> {
+    return this.http.post<T>(`${this.baseUrl}${path}`, body, { headers: this.headers() });
+  }
+
+  patch<T>(path: string, body: unknown): Observable<T> {
+    return this.http.patch<T>(`${this.baseUrl}${path}`, body, { headers: this.headers() });
+  }
+
+  put<T>(path: string, body: unknown): Observable<T> {
+    return this.http.put<T>(`${this.baseUrl}${path}`, body, { headers: this.headers() });
+  }
+
+  delete<T>(path: string): Observable<T> {
+    return this.http.delete<T>(`${this.baseUrl}${path}`, { headers: this.headers() });
+  }
+}

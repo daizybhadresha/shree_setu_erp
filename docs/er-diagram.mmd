@@ -1,0 +1,203 @@
+erDiagram
+    ORGANISATIONS ||--o{ USERS : contains
+    ORGANISATIONS ||--o{ BROKERS : contains
+    ORGANISATIONS ||--o{ PARTIES : contains
+    ORGANISATIONS ||--o{ FACTORIES : contains
+    ORGANISATIONS ||--o{ ITEM_CATEGORIES : defines
+    ORGANISATIONS ||--o{ ITEMS : contains
+    ORGANISATIONS ||--o{ LEGAL_ENTITIES : contains
+    ORGANISATIONS ||--o{ PARTY_ITEM_RATES : contains
+    ORGANISATIONS ||--o{ INWARD_RECEIPTS : owns
+    ORGANISATIONS ||--o{ OUTWARD_DOCUMENTS : owns
+
+    USERS ||--o{ INWARD_RECEIPTS : records
+    USERS ||--o{ OUTWARD_DOCUMENTS : creates
+    BROKERS o|--o{ PARTIES : assigned_to
+    PARTIES ||--o{ INWARD_RECEIPTS : received_from
+    PARTIES ||--o{ OUTWARD_DOCUMENTS : billed_to
+    PARTIES ||--o{ PARTY_ITEM_RATES : has_rates
+    FACTORIES ||--o{ INWARD_RECEIPTS : received_at
+    LEGAL_ENTITIES ||--o{ OUTWARD_DOCUMENTS : issues
+    ITEM_CATEGORIES ||--o{ ITEMS : classifies
+    ITEMS ||--o{ PARTY_ITEM_RATES : has_rates
+
+    INWARD_RECEIPTS ||--|{ INWARD_RECEIPT_LINES : contains
+    ITEMS ||--o{ INWARD_RECEIPT_LINES : identifies
+    OUTWARD_DOCUMENTS ||--|{ OUTWARD_DOCUMENT_LINES : contains
+    ITEMS ||--o{ OUTWARD_DOCUMENT_LINES : identifies
+    INWARD_RECEIPT_LINES o|--o{ OUTWARD_DOCUMENT_LINES : dispatched_from
+
+    ORGANISATIONS {
+        uuid id PK
+        varchar name
+        varchar slug UK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    USERS {
+        uuid id PK
+        uuid organisation_id FK
+        varchar email
+        varchar display_name
+        varchar password_hash
+        varchar role
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    BROKERS {
+        uuid id PK
+        uuid organisation_id FK
+        varchar name
+        varchar phone
+        text address
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    PARTIES {
+        uuid id PK
+        uuid organisation_id FK
+        uuid broker_id FK
+        varchar name
+        varchar phone
+        varchar email
+        text address
+        varchar gst_number
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    FACTORIES {
+        uuid id PK
+        uuid organisation_id FK
+        varchar name
+        text address
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    ITEM_CATEGORIES {
+        uuid id PK
+        uuid organisation_id FK
+        varchar name
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    ITEMS {
+        uuid id PK
+        uuid organisation_id FK
+        uuid parent_item_id FK
+        uuid category_id FK
+        varchar name
+        text description
+        varchar base_uom
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    LEGAL_ENTITIES {
+        uuid id PK
+        uuid organisation_id FK
+        varchar legal_name
+        varchar pan
+        varchar gstin
+        varchar entity_type
+        varchar status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    PARTY_ITEM_RATES {
+        uuid id PK
+        uuid organisation_id FK
+        uuid party_id FK
+        uuid item_id FK
+        numeric agreed_rate
+        date effective_from
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    INWARD_RECEIPTS {
+        uuid id PK
+        uuid organisation_id FK
+        uuid factory_id FK
+        uuid party_id FK
+        uuid created_by FK
+        varchar receipt_number
+        date receipt_date
+        varchar lr_number
+        varchar challan_number
+        date challan_date
+        bigint total_item_quantity
+        text notes
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    INWARD_RECEIPT_LINES {
+        uuid id PK
+        uuid organisation_id FK
+        uuid receipt_id FK
+        uuid item_id FK
+        varchar bale_number
+        bigint quantity_received
+    }
+
+    OUTWARD_DOCUMENTS {
+        uuid id PK
+        uuid organisation_id FK
+        uuid entity_id FK
+        uuid party_id FK
+        uuid created_by FK
+        varchar document_type
+        varchar document_number
+        date document_date
+        date due_date
+        varchar entity_name
+        varchar entity_pan
+        varchar entity_gstin
+        varchar entity_type
+        varchar party_name
+        text party_address
+        varchar party_phone
+        varchar party_gst_number
+        numeric subtotal
+        numeric tax_total
+        numeric grand_total
+        text notes
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    OUTWARD_DOCUMENT_LINES {
+        uuid id PK
+        uuid organisation_id FK
+        uuid document_id FK
+        uuid item_id FK
+        uuid receipt_line_id FK
+        varchar item_name
+        varchar bale_number
+        bigint quantity
+        numeric unit_rate
+        numeric tax_rate
+        numeric line_subtotal
+        numeric tax_amount
+        numeric line_total
+    }
+
+    ITEMS o|--o{ ITEMS : variants
+
+    ALEMBIC_VERSION {
+        varchar version_num PK
+    }
