@@ -49,7 +49,6 @@ class PartyCreate(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     address: str | None = None
     gst_number: str | None = Field(default=None, max_length=15)
-    broker_id: uuid.UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -81,7 +80,6 @@ class PartyOut(APIModel):
     phone: str | None
     address: str | None
     gst_number: str | None
-    broker_id: uuid.UUID | None
     is_active: bool
 
 
@@ -89,6 +87,7 @@ class BrokerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     phone: str | None = Field(default=None, max_length=40)
     address: str | None = None
+    default_brokerage_rate: Decimal = Field(default=Decimal("2.00"), ge=0, le=100, max_digits=5, decimal_places=2)
 
     @field_validator("name")
     @classmethod
@@ -119,7 +118,32 @@ class BrokerOut(APIModel):
     name: str
     phone: str | None
     address: str | None
+    default_brokerage_rate: Decimal
     is_active: bool
+
+
+class BrokerPaymentCreate(BaseModel):
+    entry_date: date
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = None
+
+
+class BrokerLedgerEntryOut(APIModel):
+    id: uuid.UUID
+    outward_document_id: uuid.UUID | None
+    entry_type: Literal["ACCRUAL", "REVERSAL", "PAYMENT", "ADJUSTMENT", "PARTY_PAID"]
+    entry_date: date
+    signed_amount: Decimal
+    brokerage_amount: Decimal = Decimal("0.00")
+    party_name: str | None = None
+    reference: str | None
+    notes: str | None
+
+
+class BrokerLedgerOut(BaseModel):
+    balance: Decimal
+    entries: list[BrokerLedgerEntryOut]
 
 
 class FactoryCreate(BaseModel):
@@ -143,6 +167,10 @@ class FactoryCreate(BaseModel):
 
 class FactoryUpdate(FactoryCreate):
     pass
+
+
+class MasterStatusUpdate(BaseModel):
+    is_active: bool
 
 
 class FactoryOut(APIModel):
@@ -181,6 +209,7 @@ class ItemCreate(BaseModel):
     category_id: uuid.UUID
     description: str | None = None
     base_uom: ItemUOM = "PCS"
+    default_rate: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
 
     @field_validator("name")
     @classmethod
@@ -216,6 +245,7 @@ class ItemOut(APIModel):
     category: str
     description: str | None
     base_uom: str
+    default_rate: Decimal | None
     is_active: bool
 
 
@@ -223,6 +253,7 @@ class LegalEntityCreate(BaseModel):
     legal_name: str = Field(min_length=1, max_length=200)
     address: str | None = None
     mobile_number: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=254)
     bank_account_holder: str | None = Field(default=None, max_length=200)
     bank_name: str | None = Field(default=None, max_length=160)
     bank_branch: str | None = Field(default=None, max_length=120)
@@ -244,16 +275,30 @@ class LegalEntityCreate(BaseModel):
     @field_validator(
         "address",
         "mobile_number",
+        "email",
         "bank_account_holder",
         "bank_name",
         "bank_branch",
         "bank_account_number",
-        "bank_ifsc",
     )
     @classmethod
     def clean_optional_entity_fields(cls, value: str | None) -> str | None:
         value = value.strip() if value is not None else None
         return value or None
+
+    @field_validator("bank_ifsc", mode="before")
+    @classmethod
+    def clean_bank_ifsc(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip().upper()
+        if not cleaned:
+            return None
+        if re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", cleaned) is None:
+            raise ValueError("IFSC must be a valid 11-character code (e.g., SBIN0001234)")
+        return cleaned
 
     @field_validator("pan")
     @classmethod
@@ -285,6 +330,7 @@ class LegalEntityOut(APIModel):
     legal_name: str
     address: str | None
     mobile_number: str | None
+    email: str | None
     bank_account_holder: str | None
     bank_name: str | None
     bank_branch: str | None
@@ -326,6 +372,11 @@ class OutwardCreate(BaseModel):
     party_id: uuid.UUID
     document_date: date
     due_date: date | None = None
+    tax_type: Literal["NONE", "CGST_SGST", "IGST"] = "CGST_SGST"
+    add_brokerage: bool = False
+    broker_id: uuid.UUID | None = None
+    brokerage_payer: Literal["PARTY", "COMPANY"] | None = None
+    brokerage_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
     notes: str | None = None
     lines: list[OutwardLineCreate] = Field(min_length=1)
 
@@ -375,6 +426,11 @@ class PairedOutwardCreate(BaseModel):
     entity_id: uuid.UUID
     party_id: uuid.UUID
     document_date: date
+    tax_type: Literal["NONE", "CGST_SGST", "IGST"] = "CGST_SGST"
+    add_brokerage: bool = False
+    broker_id: uuid.UUID | None = None
+    brokerage_payer: Literal["PARTY", "COMPANY"] | None = None
+    brokerage_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
     notes: str | None = None
     lines: list[PairedOutwardLineCreate] = Field(min_length=1)
 
@@ -398,6 +454,7 @@ class OutwardLineOut(APIModel):
     item_name: str
     bale_number: str | None
     source_challan_number: str | None
+    source_challan_date: date | None
     is_reject_return: bool
     quantity: int
     unit_rate: Decimal
@@ -417,6 +474,7 @@ class OutwardOut(APIModel):
     entity_name: str
     entity_address: str | None
     entity_mobile_number: str | None
+    entity_email: str | None
     entity_bank_account_holder: str | None
     entity_bank_name: str | None
     entity_bank_branch: str | None
@@ -434,6 +492,12 @@ class OutwardOut(APIModel):
     subtotal: Decimal
     tax_total: Decimal
     grand_total: Decimal
+    broker_id: uuid.UUID | None
+    brokerage_payer: Literal["PARTY", "COMPANY"] | None
+    brokerage_rate: Decimal | None
+    brokerage_amount: Decimal
+    tax_type: Literal["NONE", "CGST_SGST", "IGST"]
+    taxable_amount: Decimal | None
     notes: str | None
     deleted_at: datetime | None
     lines: list[OutwardLineOut]
@@ -494,9 +558,11 @@ class ReceiptLineCreate(BaseModel):
 
 class ReceiptCreate(BaseModel):
     factory_id: uuid.UUID
-    party_id: uuid.UUID
+    party_id: uuid.UUID | None = None
     receipt_date: date
     lr_number: str = Field(min_length=1, max_length=100)
+    lr_date: date | None = None
+    saree_description: str | None = Field(default=None, max_length=500)
     challan_number: str | None = Field(default=None, max_length=100)
     challan_date: date | None = None
     total_item_quantity: int | None = Field(default=None, gt=0, le=2**63 - 1)
@@ -508,9 +574,9 @@ class ReceiptCreate(BaseModel):
     def clean_lr_number(cls, value: str) -> str:
         return value.strip()
 
-    @field_validator("challan_number")
+    @field_validator("challan_number", "saree_description")
     @classmethod
-    def clean_challan_number(cls, value: str | None) -> str | None:
+    def clean_optional_receipt_text(cls, value: str | None) -> str | None:
         return value.strip() if value and value.strip() else None
 
     @model_validator(mode="after")
@@ -524,8 +590,8 @@ class ReceiptCreate(BaseModel):
             for line in self.lines
             for detail in line.item_details
         ]
-        if detail_quantities and self.total_item_quantity not in (None, sum(detail_quantities)):
-            raise ValueError("Total item quantity must equal the sum of item detail quantities")
+        if self.total_item_quantity is not None and sum(detail_quantities) > self.total_item_quantity:
+            raise ValueError("Programmed quantity cannot exceed the received quantity")
         return self
 
 
@@ -565,9 +631,11 @@ class ReceiptOut(APIModel):
     id: uuid.UUID
     receipt_number: str
     factory_id: uuid.UUID
-    party_id: uuid.UUID
+    party_id: uuid.UUID | None
     receipt_date: date
     lr_number: str
+    lr_date: date | None
+    saree_description: str | None
     challan_number: str | None
     challan_date: date | None
     total_item_quantity: int | None

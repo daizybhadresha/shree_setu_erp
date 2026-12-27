@@ -22,14 +22,31 @@ export interface Party {
   phone: string | null;
   address: string | null;
   gst_number: string | null;
-  broker_id?: string | null;
   is_active: boolean;
 }
+export interface BrokerLedgerEntry {
+  id: string;
+  outward_document_id: string | null;
+  entry_type: 'ACCRUAL' | 'REVERSAL' | 'PAYMENT' | 'ADJUSTMENT' | 'PARTY_PAID';
+  entry_date: string;
+  signed_amount: number;
+  brokerage_amount: number;
+  party_name: string | null;
+  reference: string | null;
+  notes: string | null;
+}
+
+export interface BrokerLedger {
+  balance: number;
+  entries: BrokerLedgerEntry[];
+}
+
 export interface Broker {
   id: string;
   name: string;
   phone: string | null;
   address: string | null;
+  default_brokerage_rate: number;
   is_active: boolean;
 }
 export interface Factory { id: string; name: string; address: string | null; is_active: boolean; }
@@ -41,6 +58,7 @@ export interface Item {
   category: string;
   description: string | null;
   base_uom: string;
+  default_rate?: number | null;
   is_active: boolean;
 }
 export interface ItemCategory {
@@ -53,6 +71,12 @@ export interface LegalEntity {
   legal_name: string;
   address: string | null;
   mobile_number: string | null;
+  email: string | null;
+  bank_account_holder: string | null;
+  bank_name: string | null;
+  bank_branch: string | null;
+  bank_account_number: string | null;
+  bank_ifsc: string | null;
   pan: string;
   gstin: string | null;
   entity_type: string;
@@ -86,9 +110,11 @@ export interface Receipt {
   id: string;
   receipt_number: string;
   factory_id: string;
-  party_id: string;
+  party_id: string | null;
   receipt_date: string;
   lr_number: string;
+  lr_date?: string | null;
+  saree_description?: string | null;
   challan_number: string | null;
   challan_date: string | null;
   total_item_quantity?: number | null;
@@ -136,6 +162,7 @@ export interface OutwardDocumentLine {
   item_name: string;
   bale_number: string | null;
   source_challan_number: string | null;
+  source_challan_date: string | null;
   is_reject_return: boolean;
   quantity: number;
   unit_rate: number;
@@ -155,6 +182,12 @@ export interface OutwardDocument {
   entity_name: string;
   entity_address: string | null;
   entity_mobile_number: string | null;
+  entity_email: string | null;
+  entity_bank_account_holder: string | null;
+  entity_bank_name: string | null;
+  entity_bank_branch: string | null;
+  entity_bank_account_number: string | null;
+  entity_bank_ifsc: string | null;
   entity_pan: string;
   entity_gstin: string | null;
   entity_type: string;
@@ -167,6 +200,12 @@ export interface OutwardDocument {
   subtotal: number;
   tax_total: number;
   grand_total: number;
+  broker_id: string | null;
+  brokerage_payer: 'PARTY' | 'COMPANY' | null;
+  brokerage_rate: number | null;
+  brokerage_amount: number;
+  tax_type: 'NONE' | 'CGST_SGST' | 'IGST';
+  taxable_amount: number | null;
   notes: string | null;
   lines: OutwardDocumentLine[];
 }
@@ -191,6 +230,14 @@ export class ApiService {
   private headers(): HttpHeaders {
     const token = localStorage.getItem('shree_setu_token');
     return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
+
+  getBrokerLedger(brokerId: string): Observable<BrokerLedger> {
+    return this.get<BrokerLedger>(`/brokers/${brokerId}/ledger`);
+  }
+
+  recordBrokerPayment(brokerId: string, payload: { entry_date: string; amount: number; reference: string | null; notes: string | null }): Observable<BrokerLedgerEntry> {
+    return this.post<BrokerLedgerEntry>(`/brokers/${brokerId}/payments`, payload);
   }
 
   login(organisationSlug: string, email: string, password: string): Observable<LoginResponse> {

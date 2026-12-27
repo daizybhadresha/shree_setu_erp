@@ -74,22 +74,17 @@ def main() -> None:
         db.add(user)
         db.flush()
         db.add(Factory(organisation_id=organisation.id, name="Main Factory", is_active=True))
-        categories = [
+        db.add_all([
             ItemCategory(
                 organisation_id=organisation.id,
                 name=name,
                 is_active=True,
             )
             for name in ("Sarees", "Thread", "Raw Materials", "Accessories", "Packaging")
-        ]
-        db.add_all(categories)
-        db.flush()
-        sarees_category = next(category for category in categories if category.name == "Sarees")
+        ])
         db.add(Item(
             organisation_id=organisation.id,
             name="Saree",
-            category_id=sarees_category.id,
-            base_uom="PCS",
             is_active=True,
         ))
         db.commit()

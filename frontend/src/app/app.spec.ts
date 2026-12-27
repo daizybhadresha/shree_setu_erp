@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
+import { vi } from 'vitest';
 import { App } from './app';
 import { ApiService, Factory, Item, ItemCategory, LegalEntity, OutwardDocument, PairedOutwardResponse, Party, PartyItemRate, Receipt } from './api.service';
 
@@ -24,8 +25,12 @@ describe('Inward-only App', () => {
         useValue: {
           login: () => of({}),
           get: (path: string) => of(getResponses[path] ?? []),
+          getBrokerLedger: (brokerId: string) => of(getResponses[`/brokers/${brokerId}/ledger`]),
           post: (path: string, body: unknown) => {
             postCalls.push({ path, body });
+            if (path.startsWith('/outward/') && path.endsWith('/restore')) {
+              return of(getResponses[path] ?? []);
+            }
             if (path === '/parties') {
               return of({
                 id: 'party-new',
@@ -50,6 +55,12 @@ describe('Inward-only App', () => {
                 legal_name: 'Kankai Textiles Private Limited',
                 address: null,
                 mobile_number: null,
+                email: null,
+                bank_account_holder: null,
+                bank_name: null,
+                bank_branch: null,
+                bank_account_number: null,
+                bank_ifsc: null,
                 pan: 'ABCDE1234F',
                 gstin: '22ABCDE1234F1Z5',
                 entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -87,10 +98,11 @@ describe('Inward-only App', () => {
               const invoiceLines = payload.lines.map((line, index) => ({
                 id: `invoice-line-${index + 1}`,
                 ...line,
-                item_name: 'Saree',
+                item_name: line.is_reject_return ? 'Reject Return' : 'Saree',
                 bale_number: '100',
                 source_challan_number: 'CH-001',
-                is_reject_return: false,
+                source_challan_date: null,
+                is_reject_return: line.is_reject_return,
                 line_subtotal: line.quantity * line.unit_rate,
                 tax_amount: line.quantity * line.unit_rate * line.tax_rate / 100,
                 line_total: line.quantity * line.unit_rate * (1 + line.tax_rate / 100),
@@ -105,6 +117,11 @@ describe('Inward-only App', () => {
                 entity_name: 'Kankai Textiles Private Limited',
                 entity_address: null,
                 entity_mobile_number: null,
+                entity_bank_account_holder: 'Kankai Textiles Private Limited',
+                entity_bank_name: 'State Bank of India',
+                entity_bank_branch: 'Surat Main',
+                entity_bank_account_number: '123456789012',
+                entity_bank_ifsc: 'SBIN0001234',
                 entity_pan: 'ABCDE1234F',
                 entity_gstin: null,
                 entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -118,6 +135,13 @@ describe('Inward-only App', () => {
                 tax_total: 10,
                 grand_total: 210,
                 notes: payload.notes,
+                entity_email: null,
+                broker_id: null,
+                brokerage_payer: null,
+                brokerage_rate: null,
+                brokerage_amount: 0,
+                tax_type: 'CGST_SGST',
+                taxable_amount: 200,
                 lines: invoiceLines,
               } satisfies OutwardDocument;
               const deliveryChallan = {
@@ -132,9 +156,10 @@ describe('Inward-only App', () => {
                 lines: payload.lines.map((line, index) => ({
                   id: `challan-line-${index + 1}`,
                   ...line,
-                  item_name: 'Saree',
+                  item_name: line.is_reject_return ? 'Reject Return' : 'Saree',
                   bale_number: '100',
                   source_challan_number: 'CH-001',
+                  source_challan_date: null,
                   is_reject_return: line.is_reject_return,
                   unit_rate: 0,
                   tax_rate: 0,
@@ -203,6 +228,12 @@ describe('Inward-only App', () => {
                 legal_name: 'Updated Textiles',
                 address: null,
                 mobile_number: null,
+                email: null,
+                bank_account_holder: null,
+                bank_name: null,
+                bank_branch: null,
+                bank_account_number: null,
+                bank_ifsc: null,
                 pan: 'ABCDE1234F',
                 gstin: '22ABCDE1234F1Z5',
                 entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -230,7 +261,7 @@ describe('Inward-only App', () => {
           },
           delete: (path: string) => {
             deleteCalls.push(path);
-            return of(void 0);
+            return of(getResponses[path]);
           },
           put: (path: string, body: unknown) => {
             putCalls.push({ path, body });
@@ -284,6 +315,30 @@ describe('Inward-only App', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Sign in');
+  });
+
+  it('loads all broker ledgers and excludes party-paid entries from payable totals', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.brokers.set([
+      { id: 'broker-1', name: 'Broker One', phone: null, address: null, default_brokerage_rate: 2, is_active: true },
+      { id: 'broker-2', name: 'Broker Two', phone: null, address: null, default_brokerage_rate: 2, is_active: true },
+    ]);
+    getResponses['/brokers/broker-1/ledger'] = { balance: '100.00', entries: [
+      { id: 'one', entry_type: 'ACCRUAL', entry_date: '2026-01-01', signed_amount: '100.00', brokerage_amount: '100.00' },
+      { id: 'two', entry_type: 'PARTY_PAID', entry_date: '2026-01-02', signed_amount: '0.00', brokerage_amount: '20.00' },
+    ] };
+    getResponses['/brokers/broker-2/ledger'] = { balance: '50.00', entries: [
+      { id: 'three', entry_type: 'ACCRUAL', entry_date: '2026-01-03', signed_amount: '50.00', brokerage_amount: '50.00' },
+    ] };
+
+    app.selectBrokerTab('ledger');
+    expect(app.brokerLedgerEntries()).toHaveLength(3);
+    expect(app.brokerPayableBalance()).toBe(150);
+    expect(app.partyBrokeragePaid()).toBe(20);
+    app.toggleLedgerBroker('broker-1', true);
+    expect(app.brokerLedgerEntries()).toHaveLength(2);
+    expect(app.brokerPayableBalance()).toBe(100);
+    expect(app.ledgerStatus(app.brokerLedgerEntries()[0])).toBe('Paid by party');
   });
 
   it('starts on Home and calculates inward dashboard statistics', () => {
@@ -344,6 +399,12 @@ describe('Inward-only App', () => {
       legal_name: ' Kankai Textiles Private Limited ',
       address: ' 12 Textile Road ',
       mobile_number: ' +91 9876543210 ',
+      email: '',
+      bank_account_holder: ' Kankai Textiles Private Limited ',
+      bank_name: ' State Bank of India ',
+      bank_branch: ' Surat Main ',
+      bank_account_number: ' 123456789012 ',
+      bank_ifsc: ' sbin0001234 ',
       pan: 'abcde1234f',
       gstin: '22abcde1234f1z5',
       entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -358,6 +419,12 @@ describe('Inward-only App', () => {
         legal_name: 'Kankai Textiles Private Limited',
         address: '12 Textile Road',
         mobile_number: '+91 9876543210',
+        email: null,
+        bank_account_holder: 'Kankai Textiles Private Limited',
+        bank_name: 'State Bank of India',
+        bank_branch: 'Surat Main',
+        bank_account_number: '123456789012',
+        bank_ifsc: 'SBIN0001234',
         pan: 'ABCDE1234F',
         gstin: '22ABCDE1234F1Z5',
         entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -376,6 +443,12 @@ describe('Inward-only App', () => {
       legal_name: 'Kankai Textiles Private Limited',
       address: '',
       mobile_number: '',
+      email: '',
+      bank_account_holder: '',
+      bank_name: '',
+      bank_branch: '',
+      bank_account_number: '',
+      bank_ifsc: '',
       pan: 'ABCDE1234F',
       gstin: '22PQRSX5678L1Z5',
       entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -388,6 +461,31 @@ describe('Inward-only App', () => {
     expect(app.error()).toBe('Enter a valid GSTIN that matches the legal entity PAN.');
   });
 
+  it('rejects an invalid bank IFSC code on a legal entity', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    app.legalEntityForm = {
+      legal_name: 'Kankai Textiles Private Limited',
+      address: '',
+      mobile_number: '',
+      email: '',
+      bank_account_holder: '',
+      bank_name: 'State Bank of India',
+      bank_branch: '',
+      bank_account_number: '123456789012',
+      bank_ifsc: 'INVALID',
+      pan: 'ABCDE1234F',
+      gstin: '',
+      entity_type: 'PRIVATE_LIMITED_COMPANY',
+      status: 'ACTIVE',
+    };
+
+    app.saveLegalEntity();
+
+    expect(postCalls).toEqual([]);
+    expect(app.error()).toBe('Enter a valid 11-character IFSC code (e.g., SBIN0001234).');
+  });
+
   it('updates a legal entity with a GSTIN', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
@@ -396,6 +494,12 @@ describe('Inward-only App', () => {
       legal_name: ' Updated Textiles ',
       address: ' 14 New Road ',
       mobile_number: '+91 9999999999',
+      email: '',
+      bank_account_holder: '',
+      bank_name: '',
+      bank_branch: '',
+      bank_account_number: '',
+      bank_ifsc: '',
       pan: 'abcde1234f',
       gstin: '22abcde1234f1z5',
       entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -410,6 +514,12 @@ describe('Inward-only App', () => {
         legal_name: 'Updated Textiles',
         address: '14 New Road',
         mobile_number: '+91 9999999999',
+        email: null,
+        bank_account_holder: null,
+        bank_name: null,
+        bank_branch: null,
+        bank_account_number: null,
+        bank_ifsc: null,
         pan: 'ABCDE1234F',
         gstin: '22ABCDE1234F1Z5',
         entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -490,6 +600,7 @@ describe('Inward-only App', () => {
       category_id: 'category-1',
       description: ' Plain silk saree ',
       base_uom: 'pcs',
+      default_rate: '',
     };
 
     app.saveItem();
@@ -501,6 +612,7 @@ describe('Inward-only App', () => {
         category_id: 'category-1',
         description: 'Plain silk saree',
         base_uom: 'PCS',
+        default_rate: null,
       },
     });
     expect(app.items()[0].category).toBe('Sarees');
@@ -534,10 +646,13 @@ describe('Inward-only App', () => {
       { id: 'category-1', name: 'Sarees', is_active: true },
       { id: 'category-2', name: 'Thread', is_active: true },
     ]);
+    app.user.set({ id: 'user-1', email: 'admin@example.com', display_name: 'Admin', role: 'admin', is_active: true });
+    fixture.detectChanges();
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.master-data-add')!.click();
     fixture.detectChanges();
 
-    const categorySelect = fixture.nativeElement.querySelector('#category_id') as HTMLSelectElement;
-    const uomSelect = fixture.nativeElement.querySelector('#base_uom') as HTMLSelectElement;
+    const categorySelect = fixture.nativeElement.querySelector('#drawer-category_id') as HTMLSelectElement;
+    const uomSelect = fixture.nativeElement.querySelector('#drawer-base_uom') as HTMLSelectElement;
     expect(Array.from(categorySelect.options).map(option => option.textContent?.trim()))
       .toEqual(['Sarees', 'Thread']);
     expect(Array.from(uomSelect.options).map(option => option.value)).toContain('CONE');
@@ -545,7 +660,7 @@ describe('Inward-only App', () => {
 
     app.itemMasterTab.set('categories');
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Available categories');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Available categories"]')).not.toBeNull();
   });
 
   it('loads the saved party-item rate when the outward party and item are selected', () => {
@@ -579,11 +694,24 @@ describe('Inward-only App', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
     app.token.set('test-token');
+    app.user.set({
+      id: 'user-1',
+      email: 'admin@example.com',
+      display_name: 'Admin',
+      role: 'admin',
+      is_active: true,
+    });
     app.activePage.set('entities');
     app.legalEntityForm = {
       legal_name: 'Kankai Textiles',
       address: '',
       mobile_number: '',
+      email: '',
+      bank_account_holder: '',
+      bank_name: '',
+      bank_branch: '',
+      bank_account_number: '',
+      bank_ifsc: '',
       pan: 'AJGPB2545J',
       gstin: ' 27AJGPB2545J1ZC ',
       entity_type: 'PROPRIETORSHIP',
@@ -591,7 +719,11 @@ describe('Inward-only App', () => {
     };
     fixture.detectChanges();
 
-    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.master-data-form button[type="submit"]');
+    const addButton: HTMLButtonElement = fixture.nativeElement.querySelector('.master-data-add');
+    addButton.click();
+    fixture.detectChanges();
+
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.master-data-drawer-form button[type="submit"]');
     expect(button.disabled).toBe(false);
 
     button.click();
@@ -604,6 +736,12 @@ describe('Inward-only App', () => {
         legal_name: 'Kankai Textiles',
         address: null,
         mobile_number: null,
+        email: null,
+        bank_account_holder: null,
+        bank_name: null,
+        bank_branch: null,
+        bank_account_number: null,
+        bank_ifsc: null,
         pan: 'AJGPB2545J',
         gstin: '27AJGPB2545J1ZC',
         entity_type: 'PROPRIETORSHIP',
@@ -620,6 +758,11 @@ describe('Inward-only App', () => {
       entity_id: 'entity-1',
       party_id: 'party-1',
       document_date: '2026-12-19',
+      tax_type: 'CGST_SGST',
+      add_brokerage: false,
+      broker_id: '',
+      brokerage_payer: '',
+      brokerage_rate: '',
       notes: '',
     };
     app.activePage.set('outward');
@@ -654,13 +797,22 @@ describe('Inward-only App', () => {
       base_uom: 'PCS',
       is_active: true,
     }]);
-    app.outwardLines = [{
-      item_id: 'item-1',
-      receipt_line_id: 'receipt-line-1',
-      quantity: 2,
-      unit_rate: 100,
-      tax_rate: 5,
-    }];
+    app.outwardLines = [
+      {
+        item_id: 'item-1',
+        receipt_line_id: 'receipt-line-1',
+        quantity: 2,
+        unit_rate: 100,
+        tax_rate: 5,
+      },
+      {
+        item_id: app.rejectReturnItemId,
+        receipt_line_id: 'receipt-line-1',
+        quantity: 1,
+        unit_rate: 0,
+        tax_rate: 0,
+      },
+    ];
 
     app.saveOutwardDocuments();
 
@@ -670,15 +822,30 @@ describe('Inward-only App', () => {
         entity_id: 'entity-1',
         party_id: 'party-1',
         document_date: '2026-12-19',
+        tax_type: 'CGST_SGST',
+        add_brokerage: false,
+        broker_id: null,
+        brokerage_payer: null,
+        brokerage_rate: 0,
         notes: null,
-        lines: [{
-          item_id: 'item-1',
-          receipt_line_id: 'receipt-line-1',
-          quantity: 2,
-          unit_rate: 100,
-          tax_rate: 5,
-          is_reject_return: false,
-        }],
+        lines: [
+          {
+            item_id: 'item-1',
+            receipt_line_id: 'receipt-line-1',
+            quantity: 2,
+            unit_rate: 100,
+            tax_rate: 5,
+            is_reject_return: false,
+          },
+          {
+            item_id: null,
+            receipt_line_id: 'receipt-line-1',
+            quantity: 1,
+            unit_rate: 0,
+            tax_rate: 0,
+            is_reject_return: true,
+          },
+        ],
       },
     }]);
     expect(app.outwardDocuments().map(document => document.document_type))
@@ -686,20 +853,62 @@ describe('Inward-only App', () => {
     expect(app.printDocuments().map(document => document.document_type))
       .toEqual(['SUPPLIER_INVOICE', 'DELIVERY_CHALLAN']);
     expect(app.outwardDocuments()[0].grand_total).toBe(210);
-    expect(app.availableStock()[0].paired_available_quantity).toBe(6);
+    expect(app.availableStock()[0].paired_available_quantity).toBe(5);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     const invoiceTable = root.querySelector('.tax-invoice .tax-line-table');
     expect(invoiceTable?.querySelector('thead')?.textContent).not.toContain('Bale');
-    expect(invoiceTable?.querySelector('tbody tr td:nth-child(3)')?.textContent).toBe('2');
-    expect(root.querySelector('.tax-party')?.textContent).toContain('DC-2026-KT-0001');
-    expect(root.querySelector('.outward-print-page:last-child .print-header > p')?.textContent)
-      .toBe('Delivery Challan');
-    expect(root.querySelector('.outward-print-page:last-child .print-parties')?.textContent)
+    expect(invoiceTable?.querySelector('tbody tr td:nth-child(5)')?.textContent).toBe('2');
+    expect(invoiceTable?.querySelector('tbody tr:nth-child(2)')?.textContent).toContain('Reject Return');
+    expect(invoiceTable?.querySelector('tbody tr:nth-child(2) td:nth-child(5)')?.textContent).toBe('1');
+    expect(invoiceTable?.querySelector('tfoot .tax-col-qty')?.textContent).toContain('3');
+    expect(root.querySelector('.outward-print-page:last-child')?.textContent).toContain('DC-2026-KT-0001');
+    expect(root.querySelector('.tax-payment-details')?.textContent).toContain('State Bank of India');
+    expect(root.querySelector('.tax-payment-details')?.textContent).toContain('123456789012');
+    expect(root.querySelector('.tax-payment-details')?.textContent).toContain('SBIN0001234');
+    expect(root.querySelector('.outward-print-page:last-child .challan-title h1')?.textContent)
+      .toContain('DELIVERY CHALLAN');
+    expect(root.querySelector('.outward-print-page:last-child .challan-party-grid')?.textContent)
       .toContain('Supplier');
-    expect(root.querySelector('.outward-print-page:last-child .print-total-row')?.textContent)
-      .toContain('2');
+    expect(root.querySelector('.outward-print-page:last-child .challan-total-row')?.textContent)
+      .toContain('3');
     expect(root.textContent).toContain('Print / Save as PDF');
+
+    const documents = app.outwardDocuments();
+    getResponses['/outward/invoice-1'] = documents;
+    getResponses['/outward/deleted'] = documents;
+    getResponses['/outward/stock'] = [{ ...app.availableStock()[0], paired_available_quantity: 8 }];
+    const originalConfirm = window.confirm;
+    window.confirm = () => true;
+    app.deleteOutwardDocument(documents[0]);
+    window.confirm = originalConfirm;
+    expect(deleteCalls).toContain('/outward/invoice-1');
+    expect(app.outwardDocuments()).toEqual([]);
+    expect(app.printDocuments()).toEqual([]);
+    expect(app.availableStock()[0].paired_available_quantity).toBe(8);
+
+    app.toggleDeletedOutward();
+    expect(app.deletedOutwardDocuments()).toEqual(documents);
+    getResponses['/outward/challan-1/restore'] = documents;
+    app.restoreOutwardDocument(documents[1]);
+    expect(app.outwardDocuments()).toEqual(documents);
+    expect(app.deletedOutwardDocuments()).toEqual([]);
+  });
+
+  it('shows a restore conflict without removing the deleted documents', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    const document = { id: 'invoice-1' } as OutwardDocument;
+    app.deletedOutwardDocuments.set([document]);
+    vi.spyOn(TestBed.inject(ApiService), 'post').mockReturnValue(
+      throwError(() => ({ error: { detail: 'Not enough available quantity to restore' } })),
+    );
+
+    app.restoreOutwardDocument(document);
+
+    expect(app.error()).toContain('Not enough available quantity');
+    expect(app.deletedOutwardDocuments()).toEqual([document]);
+    expect(app.outwardChanging()).toBe(false);
   });
 
   it('filters items by bale and auto-fills the only linked item quantity and rate', () => {
@@ -845,7 +1054,6 @@ describe('Inward-only App', () => {
       phone: '1234567890',
       address: ' Main Road ',
       gst_number: '22aaaaa0000a1z5',
-      broker_id: '',
     };
     app.saveParty();
 
@@ -856,7 +1064,6 @@ describe('Inward-only App', () => {
         phone: '+911234567890',
         address: 'Main Road',
         gst_number: '22AAAAA0000A1Z5',
-        broker_id: null,
       },
     }]);
     expect(app.parties()).toEqual([{
@@ -867,7 +1074,7 @@ describe('Inward-only App', () => {
       gst_number: '22AAAAA0000A1Z5',
       is_active: true,
     }]);
-    expect(app.partyForm).toEqual({ name: '', country_code: '+91', phone: '', address: '', gst_number: '', broker_id: '' });
+    expect(app.partyForm).toEqual({ name: '', country_code: '+91', phone: '', address: '', gst_number: '' });
     expect(app.success()).toBe('Party added: New Customer');
   });
 
@@ -880,7 +1087,6 @@ describe('Inward-only App', () => {
       phone: '98765ABC',
       address: '',
       gst_number: '',
-      broker_id: '',
     };
 
     app.saveParty();
@@ -915,7 +1121,6 @@ describe('Inward-only App', () => {
       phone: '9876543210',
       address: ' New Road ',
       gst_number: '22bbbbb0000b1z5',
-      broker_id: '',
     };
     app.saveParty();
 
@@ -926,7 +1131,6 @@ describe('Inward-only App', () => {
         phone: '+919876543210',
         address: 'New Road',
         gst_number: '22BBBBB0000B1Z5',
-        broker_id: null,
       },
     }]);
     expect(app.parties()[0].name).toBe('Updated Customer');
@@ -1005,14 +1209,16 @@ describe('Inward-only App', () => {
     app.loadData();
     app.openModal();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.quantity-multiplier')?.textContent?.trim()).toBe('X');
     app.form.party_id = 'party-1';
     app.form.factory_id = 'factory-1';
     app.form.lr_number = 'LR-001';
+    app.form.lr_date = '';
     app.form.bale_number = '100';
     app.form.quantity_received = 8;
+    app.form.total_item_quantity = 8;
     app.form.challan_number = 'CH-001';
     app.form.challan_date = '2026-12-18';
+    app.form.program_allocation = true;
     app.form.item_details = [
       { item_id: 'item-1', quantity: 3 },
       { item_id: 'item-2', quantity: 5 },
@@ -1026,6 +1232,8 @@ describe('Inward-only App', () => {
         factory_id: 'factory-1',
         receipt_date: app.form.receipt_date,
         lr_number: 'LR-001',
+        lr_date: null,
+        saree_description: null,
         challan_number: 'CH-001',
         challan_date: '2026-12-18',
         total_item_quantity: 8,
@@ -1043,6 +1251,108 @@ describe('Inward-only App', () => {
     }]);
     expect(app.modal()).toBe(false);
     expect(app.success()).toBe('Inward recorded: RCV-001');
+  });
+
+  function openInward() {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    app.token.set('test-token');
+    app.openModal();
+    Object.assign(app.form, {
+      factory_id: 'factory-1', lr_number: 'LR-001', lr_date: '2026-12-26', bale_number: '303', total_item_quantity: 250,
+    });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const toggle = root.querySelector('input[name="programAllocation"]') as HTMLInputElement;
+    return { fixture, app, root, toggle };
+  }
+
+  it('saves an inward parcel without a party or program allocation', () => {
+    const { app, root, toggle } = openInward();
+    expect(toggle.checked).toBe(false);
+    expect(root.querySelector('.program-table')).toBeNull();
+
+    app.saveReceipt();
+
+    expect(postCalls[0].body).toMatchObject({
+      party_id: null, total_item_quantity: 250, lines: [{ bale_number: '303', quantity_received: 1, item_details: [] }],
+    });
+  });
+
+  it('names the missing mandatory inward fields', () => {
+    const { app } = openInward();
+    app.form.lr_number = '';
+    app.form.total_item_quantity = null;
+
+    app.saveReceipt();
+
+    expect(app.error()).toBe('Complete the required fields: LR Number, Received Quantity.');
+    expect(postCalls).toEqual([]);
+  });
+
+  it('allows partial program allocation and shows the live summary', () => {
+    const { fixture, app, root, toggle } = openInward();
+    toggle.click();
+    app.addProgramRow(app.form);
+    app.form.item_details = [{ item_id: 'item-1', quantity: 100 }, { item_id: 'item-2', quantity: 120 }];
+    toggle.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(Array.from(root.querySelectorAll('.program-summary dd')).map(cell => cell.textContent))
+      .toEqual(['250', '220', '30']);
+
+    app.saveReceipt();
+    expect(postCalls[0].body).toMatchObject({
+      lines: [{ item_details: [{ item_id: 'item-1', quantity: 100 }, { item_id: 'item-2', quantity: 120 }] }],
+    });
+  });
+
+  it('blocks a program quantity above the received quantity', () => {
+    const { app, toggle } = openInward();
+    toggle.click();
+    app.form.item_details = [{ item_id: 'item-1', quantity: 251 }];
+
+    app.saveReceipt();
+
+    expect(app.error()).toBe('Programmed quantity (251) cannot exceed received quantity (250).');
+    expect(postCalls).toEqual([]);
+  });
+
+  it('confirms before discarding program rows when the toggle is switched off', () => {
+    const { app, toggle } = openInward();
+    toggle.click();
+    app.form.item_details = [{ item_id: 'item-1', quantity: 100 }];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    toggle.click();
+    expect(toggle.checked).toBe(true);
+    expect(app.form.program_allocation).toBe(true);
+    expect(app.form.item_details).toHaveLength(1);
+
+    confirm.mockReturnValue(true);
+    toggle.click();
+    expect(app.form.program_allocation).toBe(false);
+    expect(app.form.item_details).toEqual([]);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
+  });
+
+  it('prefills the default program rate unless the party has its own rate', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.items.set([{
+      id: 'item-1', parent_item_id: null, category_id: 'category-1', name: 'Hakoba', category: 'Sarees',
+      description: null, base_uom: 'PCS', default_rate: 40, is_active: true,
+    }]);
+    const line = { item_id: 'item-1', receipt_line_id: '', quantity: 1, unit_rate: 0, tax_rate: 0 };
+    app.outwardForm.party_id = 'party-1';
+    app.outwardLines = [line];
+
+    app.onOutwardDateChange();
+    expect(app.outwardLines[0].unit_rate).toBe(40);
+
+    app.partyItemRates.set([{ party_id: 'party-1', item_id: 'item-1', agreed_rate: 55, effective_from: '2026-01-01', is_active: true }]);
+    app.onOutwardDateChange();
+    expect(app.outwardLines[0].unit_rate).toBe(55);
   });
 
   it('updates all editable details of an existing inward parcel', () => {
@@ -1074,12 +1384,15 @@ describe('Inward-only App', () => {
       item_id: 'item-2',
       receipt_date: '2026-12-20',
       lr_number: ' LR-UPDATED ',
+      lr_date: null,
+      saree_description: '',
       challan_number: ' CH-001 ',
       challan_date: '2026-12-19',
       quantity_received: 10,
       total_item_quantity: 12,
       bale_number: ' 101 ',
       notes: ' Corrected entry ',
+      program_allocation: false,
       item_details: [],
     };
     const originalConfirm = window.confirm;
@@ -1094,6 +1407,8 @@ describe('Inward-only App', () => {
         factory_id: 'factory-2',
         receipt_date: '2026-12-20',
         lr_number: 'LR-UPDATED',
+        lr_date: null,
+        saree_description: null,
         challan_number: 'CH-001',
         challan_date: '2026-12-19',
         total_item_quantity: 12,

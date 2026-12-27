@@ -18,6 +18,13 @@ business data.
   inactive records remain stored for historical references.
 - `organisation_id` scopes business records to a workspace.
 
+Admins can deactivate and reactivate parties, brokers, legal entities, item
+categories, and items. Inactive records remain available for historical views;
+reactivate parties, brokers, legal entities, and items before using them in new
+transactions or recording broker payments. Deactivating a category prevents
+assigning it to new items but does not deactivate its existing items. A master
+record can be deleted only when it has no dependent records.
+
 ## Tables
 
 ### `organisations`
@@ -93,6 +100,10 @@ Receiving locations available to the organisation.
 **Constraints:** `id` is the primary key; `(organisation_id, name)` and
 `(organisation_id, id)` are unique.
 
+Admins can delete factories only when no inward receipts reference them.
+Deactivated factories remain available on existing receipts, but cannot be
+selected for new receipts; admins can reactivate them.
+
 ### `item_categories`
 
 Organisation-managed categories used by the Item Master, such as Sarees,
@@ -124,6 +135,7 @@ Products or materials recorded on receipt lines.
 | `category_id` | `uuid` | No | Category; references `item_categories` in the same organisation. |
 | `description` | `text` | Yes | Optional item description. |
 | `base_uom` | `varchar(20)` | No | Base unit of measure, such as `PCS`. |
+| `default_rate` | `numeric(14,2)` | Yes | Default program rate, used when the party has no active rate. Items are the Program Types master. |
 | `is_active` | `boolean` | No | Whether the item can be selected for new receipts. |
 | `created_at` | `timestamptz` | No | Time the item was created. |
 | `updated_at` | `timestamptz` | No | Time the item was last updated. |
@@ -144,10 +156,12 @@ and their transport/challan references.
 | `id` | `uuid` | No | Primary key for the receipt. |
 | `organisation_id` | `uuid` | No | Owning organisation. |
 | `factory_id` | `uuid` | No | Receiving factory; references a factory in the same organisation. |
-| `party_id` | `uuid` | No | Customer/supplier; references a party in the same organisation. |
+| `party_id` | `uuid` | Yes | Customer/supplier; references a party in the same organisation. Parcels without a party cannot be invoiced or dispatched. |
 | `receipt_number` | `varchar(40)` | No | Generated receipt identifier, unique within the organisation. |
 | `receipt_date` | `date` | No | Date the goods were received. |
 | `lr_number` | `varchar(100)` | Yes | Lorry receipt / transport document number. It is nullable in the existing database; the current API requires it when creating a receipt. |
+| `lr_date` | `date` | Yes | Lorry receipt date. Required by the inward form; null on older records. |
+| `saree_description` | `varchar(500)` | Yes | Optional description of the received sarees. |
 | `challan_number` | `varchar(100)` | Yes | Optional supplier/customer challan number. |
 | `challan_date` | `date` | Yes | Optional date printed on the challan. |
 | `total_item_quantity` | `bigint` | Yes | Optional total quantity stated on the receipt. |
@@ -255,6 +269,7 @@ entity details are snapshotted for stable document reprints.
 | `subtotal`, `tax_total`, `grand_total` | `numeric(14,2)` | No | Calculated invoice amounts; zero for delivery challans. |
 | `notes` | `text` | Yes | Optional document notes. |
 | `created_by` | `uuid` | No | User who created the document. |
+| `deleted_at` | `timestamptz` | Yes | Soft-deletion time; deleted documents retain their numbers and lines. |
 | `created_at`, `updated_at` | `timestamptz` | No | Document creation and update timestamps. |
 
 **Constraints:** `(organisation_id, id)` and
@@ -262,10 +277,14 @@ entity details are snapshotted for stable document reprints.
 are organisation-scoped. An index on `(organisation_id, document_date)`
 supports date-ordered document lists.
 
+Deleting either linked document deletes both and releases their quantities.
+Restoring them requires that their original parcel and item quantities remain
+available. Unlinked older documents are deleted and restored individually.
+
 ### `outward_document_lines`
 
 Supplier invoice item rows or quantities dispatched from received bales.
-Reject-return rows appear only on delivery challans and carry no price.
+Reject-return rows appear on both linked documents and carry no price.
 
 | Field | PostgreSQL type | Nullable | Description |
 |---|---|---:|---|

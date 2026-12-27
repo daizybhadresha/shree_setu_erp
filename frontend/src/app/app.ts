@@ -1,11 +1,14 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ViewChild, WritableSignal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { LucidePlus, LucideUsersRound } from '@lucide/angular';
 import { forkJoin } from 'rxjs';
 import {
   ApiService,
   AvailableStock,
   Broker,
+  BrokerLedger,
+  BrokerLedgerEntry,
   Factory,
   Item,
   ItemCategory,
@@ -20,11 +23,13 @@ import {
 import {
   MasterDataEntry,
   MasterDataField,
+  MasterDataColumn,
   MasterDataPanelComponent,
 } from './master-data-panel.component';
 
 type PageId = 'home' | 'inward' | 'outward' | 'parties' | 'brokers' | 'factories' | 'entities' | 'items';
 type OutwardDocumentType = OutwardDocument['document_type'];
+type ManagedMasterKind = 'party' | 'broker' | 'entity' | 'item' | 'category';
 
 interface OutwardFormLine {
   item_id: string;
@@ -36,16 +41,68 @@ interface OutwardFormLine {
 
 interface ReceiptItemFormLine {
   item_id: string;
-  quantity: number;
+  quantity: number | null;
+}
+
+interface InwardForm {
+  party_id: string;
+  factory_id: string;
+  item_id: string | null;
+  receipt_date: string;
+  lr_number: string;
+  lr_date: string | null;
+  bale_number: string;
+  quantity_received: number | null;
+  total_item_quantity: number | null;
+  challan_number: string;
+  challan_date: string;
+  saree_description: string;
+  notes: string;
+  program_allocation: boolean;
+  item_details: ReceiptItemFormLine[];
+}
+
+function localToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function newInwardForm(): InwardForm {
+  return {
+    party_id: '',
+    factory_id: '',
+    item_id: null,
+    receipt_date: localToday(),
+    lr_number: '',
+    lr_date: '',
+    bale_number: '',
+    quantity_received: 1,
+    total_item_quantity: null,
+    challan_number: '',
+    challan_date: '',
+    saree_description: '',
+    notes: '',
+    program_allocation: false,
+    item_details: [],
+  };
+}
+
+function isBlankProgramRow(row: ReceiptItemFormLine): boolean {
+  return !row.item_id && !row.quantity && row.quantity !== 0;
+}
+
+function isPositiveInteger(value: unknown): boolean {
+  return Number.isInteger(Number(value)) && Number(value) > 0;
 }
 
 @Component({
-  imports: [CommonModule, FormsModule, MasterDataPanelComponent],
+  imports: [CommonModule, FormsModule, MasterDataPanelComponent, LucidePlus, LucideUsersRound],
   selector: 'app-root',
   templateUrl: './app.html',
 })
 export class App {
   private readonly api = inject(ApiService);
+  @ViewChild('partyPanel') partyPanel?: MasterDataPanelComponent;
   readonly activePage = signal<PageId>('home');
   readonly token = signal(localStorage.getItem('shree_setu_token'));
   readonly user = signal<User | null>(this.readStoredUser());
@@ -61,10 +118,17 @@ export class App {
   readonly itemMasterTab = signal<'items' | 'categories'>('items');
   readonly itemSaving = signal(false);
   readonly itemCategorySaving = signal(false);
+  readonly editingItemCategoryId = signal<string | null>(null);
   readonly editingItemId = signal<string | null>(null);
   readonly factorySaving = signal(false);
   readonly editingFactoryId = signal<string | null>(null);
   readonly brokerSaving = signal(false);
+  readonly brokerTab = signal<'overview' | 'ledger'>('overview');
+  readonly brokerLedger = signal<BrokerLedger | null>(null);
+  readonly selectedBrokerId = signal('');
+  readonly brokerLedgerLoading = signal(false);
+  readonly allBrokerLedgers = signal<Array<{ broker: Broker; ledger: BrokerLedger }>>([]);
+  readonly selectedBrokerIds = signal<string[]>([]);
   readonly editingBrokerId = signal<string | null>(null);
   readonly editingReceiptId = signal<string | null>(null);
   readonly challanSaving = signal(false);
@@ -72,6 +136,9 @@ export class App {
   readonly editingLegalEntityId = signal<string | null>(null);
   readonly outwardSaving = signal(false);
   readonly outwardFormOpen = signal(false);
+  readonly outwardChanging = signal(false);
+  readonly showDeletedOutward = signal(false);
+  readonly deletedOutwardDocuments = signal<OutwardDocument[]>([]);
   readonly printDocuments = signal<OutwardDocument[]>([]);
   readonly rejectReturnItemId = '__reject_return__';
   readonly selectedRatePartyId = signal('');
@@ -84,8 +151,8 @@ export class App {
   loginEmail = '';
   loginPassword = '';
   loginBusy = false;
-  partyForm = { name: '', country_code: '+91', phone: '', address: '', gst_number: '', broker_id: '' };
-  itemForm = { name: '', category_id: '', description: '', base_uom: 'PCS' };
+  partyForm = { name: '', country_code: '+91', phone: '', address: '', gst_number: '' };
+  itemForm = { name: '', category_id: '', description: '', base_uom: 'PCS', default_rate: '' as string | number };
   itemCategoryForm = { name: '' };
   partyItemRateForm = {
     agreed_rate: '',
@@ -93,11 +160,18 @@ export class App {
     is_active: true,
   };
   factoryForm = { name: '', address: '' };
-  brokerForm = { name: '', country_code: '+91', phone: '', address: '' };
+  brokerForm = { name: '', country_code: '+91', phone: '', address: '', default_brokerage_rate: 2 };
+  brokerPaymentForm = { entry_date: new Date().toISOString().slice(0, 10), amount: '', reference: '', notes: '' };
   legalEntityForm = {
     legal_name: '',
     address: '',
     mobile_number: '',
+    email: '',
+    bank_account_holder: '',
+    bank_name: '',
+    bank_branch: '',
+    bank_account_number: '',
+    bank_ifsc: '',
     pan: '',
     gstin: '',
     entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -107,25 +181,44 @@ export class App {
     entity_id: '',
     party_id: '',
     document_date: new Date().toISOString().slice(0, 10),
+    tax_type: 'CGST_SGST' as 'NONE' | 'CGST_SGST' | 'IGST',
+    add_brokerage: false,
+    broker_id: '' as string,
+    brokerage_payer: '' as '' | 'PARTY' | 'COMPANY',
+    brokerage_rate: '' as string | number,
     notes: '',
   };
   outwardLines: OutwardFormLine[] = [this.newOutwardLine()];
   challanForm = { challan_number: '', challan_date: '' };
-  editReceiptForm = {
-    party_id: '',
-    factory_id: '',
-    item_id: null as string | null,
-    receipt_date: '',
-    lr_number: '',
-    challan_number: '',
-    challan_date: '',
-    quantity_received: 1,
-    total_item_quantity: 1,
-    bale_number: '',
-    notes: '',
-    item_details: [] as ReceiptItemFormLine[],
-  };
+  editReceiptForm = newInwardForm();
   partyFields: MasterDataField[] = [];
+  readonly partyColumns: MasterDataColumn[] = [
+    { key: 'mobile', label: 'Mobile' },
+    { key: 'gstin', label: 'GSTIN' },
+    { key: 'address', label: 'Address' },
+  ];
+  readonly brokerColumns: MasterDataColumn[] = [
+    { key: 'mobile', label: 'Mobile' },
+    { key: 'address', label: 'Address' },
+    { key: 'brokerage_rate', label: 'Brokerage' },
+  ];
+  readonly factoryColumns: MasterDataColumn[] = [
+    { key: 'address', label: 'Address' },
+  ];
+  readonly legalEntityColumns: MasterDataColumn[] = [
+    { key: 'pan', label: 'PAN' },
+    { key: 'gstin', label: 'GSTIN' },
+    { key: 'entity_type', label: 'Entity type' },
+  ];
+  readonly itemColumns: MasterDataColumn[] = [
+    { key: 'category', label: 'Category' },
+    { key: 'default_rate', label: 'Default rate' },
+    { key: 'uom', label: 'UOM' },
+    { key: 'description', label: 'Description' },
+  ];
+  readonly categoryColumns: MasterDataColumn[] = [
+    { key: 'record_type', label: 'Type' },
+  ];
   readonly factoryFields: MasterDataField[] = [
     { key: 'name', label: 'Factory name *', type: 'text', required: true, maxLength: 160, placeholder: 'Factory name' },
     { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Factory address' },
@@ -142,6 +235,7 @@ export class App {
   ];
   readonly brokerFields: MasterDataField[] = [
     { key: 'name', label: 'Broker name *', type: 'text', required: true, maxLength: 200, placeholder: 'Broker name' },
+    { key: 'default_brokerage_rate', label: 'Default brokerage %', type: 'number', required: true, placeholder: '2.00' },
     {
       key: 'phone',
       label: 'Contact number',
@@ -159,6 +253,12 @@ export class App {
     { key: 'legal_name', label: 'Legal name *', type: 'text', required: true, maxLength: 200, placeholder: 'Registered legal name' },
     { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Business address', optionalLabel: 'Optional' },
     { key: 'mobile_number', label: 'Mobile number', type: 'text', maxLength: 40, placeholder: '+91 9876543210', optionalLabel: 'Optional' },
+    { key: 'email', label: 'Email', type: 'text', maxLength: 254, placeholder: 'accounts@company.com', optionalLabel: 'Optional' },
+    { key: 'bank_account_holder', label: 'Bank account holder', type: 'text', maxLength: 200, placeholder: 'Account holder name', optionalLabel: 'Optional' },
+    { key: 'bank_name', label: 'Bank name', type: 'text', maxLength: 160, placeholder: 'State Bank of India', optionalLabel: 'Optional' },
+    { key: 'bank_branch', label: 'Bank branch', type: 'text', maxLength: 120, placeholder: 'Surat Main Branch', optionalLabel: 'Optional' },
+    { key: 'bank_account_number', label: 'Bank account number', type: 'text', maxLength: 80, placeholder: 'Account number', optionalLabel: 'Optional' },
+    { key: 'bank_ifsc', label: 'Bank IFSC', type: 'text', maxLength: 11, placeholder: 'SBIN0001234', optionalLabel: 'Optional' },
     { key: 'pan', label: 'PAN *', type: 'text', required: true, maxLength: 10, placeholder: 'ABCDE1234F' },
     { key: 'gstin', label: 'GSTIN', type: 'text', maxLength: 15, placeholder: '22ABCDE1234F1Z5', optionalLabel: 'Optional' },
     { key: 'entity_type', label: 'Entity type *', type: 'text', required: true, maxLength: 80, placeholder: 'PRIVATE_LIMITED_COMPANY or custom' },
@@ -175,17 +275,18 @@ export class App {
   ];
   get itemFields(): MasterDataField[] {
     return [
-      { key: 'name', label: 'Item name *', type: 'text', required: true, maxLength: 160, placeholder: 'Plain Silk Saree' },
+      { key: 'name', label: 'Program type name *', type: 'text', required: true, maxLength: 160, placeholder: 'Hakoba' },
+      { key: 'default_rate', label: 'Default rate (₹)', type: 'number', placeholder: '0.00', optionalLabel: 'Optional' },
       {
         key: 'category_id',
         label: 'Category *',
         type: 'select',
         required: true,
         options: this.categories()
-          .filter(category => category.is_active)
-          .map(category => ({ value: category.id, label: category.name })),
+          .filter(category => category.is_active || category.id === this.items().find(item => item.id === this.editingItemId())?.category_id)
+          .map(category => ({ value: category.id, label: category.name + (category.is_active ? '' : ' (Inactive)') })),
       },
-      { key: 'description', label: 'Description', type: 'textarea', placeholder: 'Plain silk saree' },
+      { key: 'description', label: 'Description', type: 'textarea', placeholder: 'Description', optionalLabel: 'Optional' },
       {
         key: 'base_uom',
         label: 'Base UOM *',
@@ -218,25 +319,16 @@ export class App {
   legalEntities = signal<LegalEntity[]>([]);
   factories = signal<Factory[]>([]);
   receipts = signal<Receipt[]>([]);
+  readonly editingReceiptFactoryId = computed(() =>
+    this.receipts().find(receipt => receipt.id === this.editingReceiptId())?.factory_id);
+  readonly editingReceipt = computed(() =>
+    this.receipts().find(receipt => receipt.id === this.editingReceiptId()));
   outwardDocuments = signal<OutwardDocument[]>([]);
   availableStock = signal<AvailableStock[]>([]);
   items = signal<Item[]>([]);
   categories = signal<ItemCategory[]>([]);
 
-  form = {
-    party_id: '',
-    factory_id: '',
-    item_id: null as string | null,
-    receipt_date: new Date().toISOString().slice(0, 10),
-    lr_number: '',
-    bale_number: '',
-    quantity_received: 1,
-    total_item_quantity: 1,
-    challan_number: '',
-    challan_date: '',
-    notes: '',
-    item_details: [] as ReceiptItemFormLine[],
-  };
+  form = newInwardForm();
 
   readonly filteredReceipts = computed(() => {
     const query = this.search().trim().toLowerCase();
@@ -253,30 +345,76 @@ export class App {
     this.parties().map(party => ({
       id: party.id,
       name: party.name,
+      values: {
+        mobile: party.phone ?? '—',
+        gstin: party.gst_number ?? '—',
+        address: party.address ?? '—',
+      },
+      status: party.is_active ? 'Active' : 'Inactive',
+      searchValues: Object.values(party),
       details: [
         party.phone,
-        party.broker_id ? `Broker: ${this.brokerName(party.broker_id)}` : null,
         party.gst_number ? `GSTIN ${party.gst_number}` : null,
       ]
         .filter((detail): detail is string => Boolean(detail))
         .join(' · '),
     })));
+  readonly companyBrokerageAccrued = computed(() =>
+    this.brokerLedgerEntries()
+      .filter(entry => entry.entry_type === 'ACCRUAL')
+      .reduce((total, entry) => total + Number(entry.signed_amount), 0)
+  );
+  readonly partyBrokeragePaid = computed(() =>
+    this.brokerLedgerEntries()
+      .filter(entry => entry.entry_type === 'PARTY_PAID')
+      .reduce((total, entry) => total + Number(entry.brokerage_amount), 0)
+  );
+  readonly brokerPaymentsTotal = computed(() =>
+    this.brokerLedgerEntries()
+      .filter(entry => entry.entry_type === 'PAYMENT')
+      .reduce((total, entry) => total + Math.abs(Number(entry.signed_amount)), 0)
+  );
+  readonly brokerLedgerEntries = computed<Array<BrokerLedgerEntry & { brokerName: string }>>(() => {
+    const selected = this.selectedBrokerIds();
+    return this.allBrokerLedgers()
+      .filter(({ broker }) => !selected.length || selected.includes(broker.id))
+      .flatMap(({ broker, ledger }) => ledger.entries.map(entry => ({ ...entry, brokerName: broker.name })))
+      .sort((left, right) => right.entry_date.localeCompare(left.entry_date));
+  });
+  readonly brokerPayableBalance = computed(() =>
+    this.brokerLedgerEntries().reduce((total, entry) => total + Number(entry.signed_amount), 0));
+
   readonly brokerPanelEntries = computed<MasterDataEntry[]>(() =>
     this.brokers().map(broker => ({
       id: broker.id,
       name: broker.name,
+      values: {
+        mobile: broker.phone ?? '—',
+        address: broker.address ?? '—',
+        brokerage_rate: `${broker.default_brokerage_rate ?? 2}%`,
+      },
+      status: broker.is_active ? 'Active' : 'Inactive',
       details: [broker.phone, broker.address].filter((detail): detail is string => Boolean(detail)).join(' · '),
     })));
   readonly factoryPanelEntries = computed<MasterDataEntry[]>(() =>
     this.factories().map(factory => ({
       id: factory.id,
       name: factory.name,
+      values: { address: factory.address ?? '—' },
+      status: factory.is_active ? 'Active' : 'Inactive',
       details: factory.address ?? '',
     })));
+  readonly activeFactoryCount = computed(() => this.factories().filter(factory => factory.is_active).length);
   readonly legalEntityPanelEntries = computed<MasterDataEntry[]>(() =>
     this.legalEntities().map(entity => ({
       id: entity.id,
       name: entity.legal_name,
+      values: {
+        pan: entity.pan,
+        gstin: entity.gstin ?? '—',
+        entity_type: entity.entity_type,
+      },
+      status: entity.status === 'ACTIVE' ? 'Active' : 'Inactive',
       details: [entity.pan, entity.gstin, entity.entity_type, entity.status]
         .filter((detail): detail is string => Boolean(detail))
         .join(' · '),
@@ -285,6 +423,13 @@ export class App {
     this.items().map(item => ({
       id: item.id,
       name: item.name,
+      values: {
+        category: item.category,
+        default_rate: item.default_rate != null ? `₹${item.default_rate}` : '—',
+        uom: item.base_uom,
+        description: item.description ?? '—',
+      },
+      status: item.is_active ? 'Active' : 'Inactive',
       details: [item.category, item.base_uom, item.description]
         .filter((detail): detail is string => Boolean(detail))
         .join(' · '),
@@ -293,6 +438,8 @@ export class App {
     this.categories().map(category => ({
       id: category.id,
       name: category.name,
+      values: { record_type: 'Category' },
+      status: category.is_active ? 'Active' : 'Inactive',
     })));
   readonly totalReceipts = computed(() => this.receipts().length);
   readonly totalPieces = computed(() =>
@@ -309,7 +456,7 @@ export class App {
     { id: 'inward', label: 'Inward Parcel' },
     { id: 'outward', label: 'Outward' },
     { id: 'parties', label: 'Parties' },
-    { id: 'items', label: 'Item Master' },
+    { id: 'items', label: 'Program Types' },
     { id: 'brokers', label: 'Brokers' },
     { id: 'entities', label: 'Legal Entities' },
     { id: 'factories', label: 'Factories' },
@@ -361,12 +508,12 @@ export class App {
   loadData(): void {
     this.loading.set(true);
     forkJoin({
-      parties: this.api.get<Party[]>('/parties'),
-      brokers: this.api.get<Broker[]>('/brokers'),
+      parties: this.api.get<Party[]>('/parties?include_inactive=true'),
+      brokers: this.api.get<Broker[]>('/brokers?include_inactive=true'),
       legalEntities: this.api.get<LegalEntity[]>('/legal-entities'),
-      factories: this.api.get<Factory[]>('/factories'),
-      items: this.api.get<Item[]>('/items'),
-      itemCategories: this.api.get<ItemCategory[]>('/item-categories'),
+      factories: this.api.get<Factory[]>('/factories?include_inactive=true'),
+      items: this.api.get<Item[]>('/items?include_inactive=true'),
+      itemCategories: this.api.get<ItemCategory[]>('/item-categories?include_inactive=true'),
       receipts: this.api.get<Receipt[]>('/receipts'),
       outwardDocuments: this.api.get<OutwardDocument[]>('/outward'),
       availableStock: this.api.get<AvailableStock[]>('/outward/stock'),
@@ -387,9 +534,9 @@ export class App {
         this.outwardDocuments.set(data.outwardDocuments);
         this.availableStock.set(data.availableStock);
         this.partyItemRates.set(data.partyItemRates);
-        const selectedPartyId = this.parties().some(party => party.id === this.selectedRatePartyId())
+        const selectedPartyId = this.parties().some(party => party.is_active && party.id === this.selectedRatePartyId())
           ? this.selectedRatePartyId()
-          : this.parties()[0]?.id ?? '';
+          : this.parties().find(party => party.is_active)?.id ?? '';
         this.selectedRatePartyId.set(selectedPartyId);
         if (this.items().length && !this.selectedRateCategory()) {
           this.selectedRateCategory.set(this.itemCategories()[0] ?? '');
@@ -406,20 +553,8 @@ export class App {
 
   openModal(): void {
     this.error.set('');
-    this.form = {
-      party_id: '',
-      factory_id: '',
-      item_id: null,
-      receipt_date: new Date().toISOString().slice(0, 10),
-      lr_number: '',
-      bale_number: '',
-      quantity_received: 1,
-      total_item_quantity: 1,
-      challan_number: '',
-      challan_date: '',
-      notes: '',
-      item_details: [],
-    };
+    this.success.set('');
+    this.form = newInwardForm();
     this.modal.set(true);
   }
 
@@ -470,6 +605,14 @@ export class App {
     return this.selectableItems().filter(item => item.base_uom.toUpperCase() === 'PCS');
   }
 
+  editableReceiptSareeItems(): Item[] {
+    const receipt = this.editingReceipt();
+    const existingIds = new Set(receipt?.lines.flatMap(line =>
+      [line.item_id, ...line.item_details.map(detail => detail.item_id)]) ?? []);
+    return this.items().filter(item =>
+      item.base_uom.toUpperCase() === 'PCS' && (item.is_active || existingIds.has(item.id)));
+  }
+
   receiptItemTotal(lines: ReceiptItemFormLine[]): number {
     return lines.reduce((total, line) => {
       const quantity = Number(line.quantity);
@@ -477,25 +620,87 @@ export class App {
     }, 0);
   }
 
-  receiptItemsValid(lines: ReceiptItemFormLine[]): boolean {
-    return lines.every(line =>
-      Boolean(line.item_id) &&
-      Number.isInteger(Number(line.quantity)) &&
-      Number(line.quantity) > 0);
+  addProgramRow(form: InwardForm): void {
+    form.item_details = [...form.item_details, { item_id: '', quantity: null }];
   }
 
-  addReceiptItemLine(editing = false): void {
-    const lines = editing ? this.editReceiptForm.item_details : this.form.item_details;
-    const updated = [...lines, { item_id: '', quantity: 1 }];
-    if (editing) this.editReceiptForm.item_details = updated;
-    else this.form.item_details = updated;
+  removeProgramRow(form: InwardForm, index: number): void {
+    form.item_details = form.item_details.filter((_line, lineIndex) => lineIndex !== index);
   }
 
-  removeReceiptItemLine(index: number, editing = false): void {
-    const lines = editing ? this.editReceiptForm.item_details : this.form.item_details;
-    const updated = lines.filter((_line, lineIndex) => lineIndex !== index);
-    if (editing) this.editReceiptForm.item_details = updated;
-    else this.form.item_details = updated;
+  toggleProgramAllocation(form: InwardForm, toggle: HTMLInputElement): void {
+    if (toggle.checked) {
+      form.program_allocation = true;
+      if (!form.item_details.length) this.addProgramRow(form);
+      return;
+    }
+    if (form.item_details.some(row => !isBlankProgramRow(row))
+      && !window.confirm('Discard the program allocation entries? The inward details are kept.')) {
+      toggle.checked = true;
+      return;
+    }
+    form.program_allocation = false;
+    form.item_details = [];
+  }
+
+  unallocatedQuantity(form: InwardForm): number {
+    return Number(form.total_item_quantity || 0) - this.receiptItemTotal(form.item_details);
+  }
+
+  private programRows(form: InwardForm): ReceiptItemFormLine[] {
+    return form.program_allocation ? form.item_details.filter(row => !isBlankProgramRow(row)) : [];
+  }
+
+  private inwardError(form: InwardForm): string {
+    const missing = [
+      !form.factory_id && 'Factory',
+      !form.lr_number.trim() && 'LR Number',
+      !form.bale_number.trim() && 'Bale Number',
+      !isPositiveInteger(form.quantity_received) && 'Bale Count',
+      !isPositiveInteger(form.total_item_quantity) && 'Received Quantity',
+      !form.receipt_date && 'Receipt Date',
+    ].filter(Boolean);
+    if (missing.length) return `Complete the required fields: ${missing.join(', ')}.`;
+    if (form.challan_date && !form.challan_number.trim()) {
+      return 'Enter a party challan number when providing a challan date.';
+    }
+    const rows = this.programRows(form);
+    if (rows.some(row => !row.item_id || !isPositiveInteger(row.quantity))) {
+      return 'Each program row needs a program type and a whole-number quantity of at least 1.';
+    }
+    const programmed = this.receiptItemTotal(rows);
+    if (programmed > Number(form.total_item_quantity)) {
+      return `Programmed quantity (${programmed}) cannot exceed received quantity (${form.total_item_quantity}).`;
+    }
+    return '';
+  }
+
+  private inwardPayload(form: InwardForm) {
+    return {
+      party_id: form.party_id || null,
+      factory_id: form.factory_id,
+      receipt_date: form.receipt_date,
+      lr_number: form.lr_number.trim(),
+      lr_date: form.lr_date || null,
+      saree_description: form.saree_description.trim() || null,
+      challan_number: form.challan_number.trim() || null,
+      challan_date: form.challan_date || null,
+      total_item_quantity: Number(form.total_item_quantity),
+      notes: form.notes.trim() || null,
+      lines: [{
+        item_id: form.item_id,
+        bale_number: form.bale_number.trim(),
+        quantity_received: Number(form.quantity_received),
+        item_details: this.programRows(form).map(row => ({
+          item_id: row.item_id,
+          quantity: Number(row.quantity),
+        })),
+      }],
+    };
+  }
+
+  defaultRate(itemId: string): number | null {
+    return this.items().find(item => item.id === itemId)?.default_rate ?? null;
   }
 
   itemDisplayName(item: Item): string {
@@ -540,7 +745,7 @@ export class App {
     const agreedRate = Number(this.partyItemRateForm.agreed_rate);
     if (!partyId || !itemId || !this.partyItemRateForm.effective_from ||
       !Number.isFinite(agreedRate) || agreedRate < 0) {
-      this.error.set('Select a party, category, and item, then enter a valid rate and effective date.');
+      this.error.set('Select a party, category, and program type, then enter a valid rate and effective date.');
       return;
     }
 
@@ -579,9 +784,14 @@ export class App {
       category_id: this.itemForm.category_id,
       description: this.itemForm.description.trim() || null,
       base_uom: this.itemForm.base_uom.trim().toUpperCase(),
+      default_rate: String(this.itemForm.default_rate ?? '').trim() ? Number(this.itemForm.default_rate) : null,
     };
     if (!payload.name || !payload.category_id || !payload.base_uom) {
-      this.error.set('Enter an item name and select a category and base UOM.');
+      this.error.set('Enter a program type name and select a category and base UOM.');
+      return;
+    }
+    if (payload.default_rate !== null && !(payload.default_rate >= 0)) {
+      this.error.set('Default rate cannot be negative.');
       return;
     }
 
@@ -602,11 +812,11 @@ export class App {
         });
         this.resetItemForm();
         this.itemSaving.set(false);
-        this.success.set(`Item ${itemId ? 'updated' : 'added'}: ${item.name}`);
+        this.success.set(`Program type ${itemId ? 'updated' : 'added'}: ${item.name}`);
       },
       error: error => {
         this.itemSaving.set(false);
-        this.error.set(error?.error?.detail ?? `Could not ${itemId ? 'update' : 'add'} item.`);
+        this.error.set(error?.error?.detail ?? `Could not ${itemId ? 'update' : 'add'} program type.`);
       },
     });
   }
@@ -622,20 +832,50 @@ export class App {
     this.itemCategorySaving.set(true);
     this.error.set('');
     this.success.set('');
-    this.api.post<ItemCategory>('/item-categories', { name }).subscribe({
+    const categoryId = this.editingItemCategoryId();
+    const request = categoryId
+      ? this.api.patch<ItemCategory>(`/item-categories/${categoryId}`, { name })
+      : this.api.post<ItemCategory>('/item-categories', { name });
+    request.subscribe({
       next: category => {
-        this.categories.update(categories =>
-          [...categories, category].sort((a, b) => a.name.localeCompare(b.name)));
+        const previousName = this.categories().find(existing => existing.id === category.id)?.name;
+        this.categories.update(categories => (categoryId
+          ? categories.map(existing => existing.id === category.id ? category : existing)
+          : [...categories, category]).sort((a, b) => a.name.localeCompare(b.name)));
+        if (categoryId) {
+          this.items.update(items => items.map(item =>
+            item.category_id === category.id ? { ...item, category: category.name } : item));
+          if (previousName && this.selectedRateCategory() === previousName) this.selectedRateCategory.set(category.name);
+        }
         if (!this.itemForm.category_id) this.itemForm.category_id = category.id;
-        this.itemCategoryForm = { name: '' };
+        this.resetItemCategoryForm();
         this.itemCategorySaving.set(false);
-        this.success.set(`Category added: ${category.name}`);
+        this.success.set(`Category ${categoryId ? 'updated' : 'added'}: ${category.name}`);
       },
       error: error => {
         this.itemCategorySaving.set(false);
-        this.error.set(error?.error?.detail ?? 'Could not add item category.');
+        this.error.set(error?.error?.detail ?? `Could not ${categoryId ? 'update' : 'add'} item category.`);
       },
     });
+  }
+
+  editItemCategory(categoryId: string): void {
+    if (this.user()?.role !== 'admin' || this.itemCategorySaving()) return;
+    const category = this.categories().find(candidate => candidate.id === categoryId);
+    if (!category) return;
+    this.itemCategoryForm = { name: category.name };
+    this.editingItemCategoryId.set(category.id);
+    this.error.set('');
+    this.success.set('');
+  }
+
+  cancelItemCategoryEdit(): void {
+    if (!this.itemCategorySaving()) this.resetItemCategoryForm();
+  }
+
+  private resetItemCategoryForm(): void {
+    this.itemCategoryForm = { name: '' };
+    this.editingItemCategoryId.set(null);
   }
 
   editItem(itemId: string): void {
@@ -647,6 +887,7 @@ export class App {
       category_id: item.category_id,
       description: item.description ?? '',
       base_uom: item.base_uom,
+      default_rate: item.default_rate ?? '',
     };
     this.editingItemId.set(item.id);
     this.error.set('');
@@ -663,11 +904,17 @@ export class App {
       category_id: this.categories().find(category => category.is_active)?.id ?? '',
       description: '',
       base_uom: 'PCS',
+      default_rate: '',
     };
     this.editingItemId.set(null);
   }
 
-  onOutwardPartyChange(_partyId: string): void {
+  onOutwardPartyChange(partyId: string): void {
+    void partyId;
+    this.outwardForm.add_brokerage = false;
+    this.outwardForm.broker_id = '';
+    this.outwardForm.brokerage_payer = '';
+    this.outwardForm.brokerage_rate = 0;
     this.outwardLines = this.outwardLines.map(line => ({
       receipt_line_id: '',
       item_id: '',
@@ -675,6 +922,43 @@ export class App {
       unit_rate: 0,
       tax_rate: 0,
     }));
+  }
+
+  onOutwardBrokerageToggle(): void {
+    if (this.outwardForm.add_brokerage) {
+      if (!this.outwardForm.broker_id) {
+        this.outwardForm.broker_id = '';
+      }
+      if (!this.outwardForm.brokerage_payer) this.outwardForm.brokerage_payer = 'PARTY';
+      if (Number(this.outwardForm.brokerage_rate) === 0) this.outwardForm.brokerage_rate = 2;
+    } else {
+      this.outwardForm.broker_id = '';
+      this.outwardForm.brokerage_payer = '';
+      this.outwardForm.brokerage_rate = 0;
+    }
+  }
+
+  onOutwardBrokerChange(): void {
+    if (!this.outwardForm.broker_id) {
+      this.outwardForm.add_brokerage = false;
+      this.outwardForm.brokerage_payer = '';
+      this.outwardForm.brokerage_rate = 0;
+      return;
+    }
+    this.outwardForm.add_brokerage = true;
+    const broker = this.brokers().find(candidate => candidate.id === this.outwardForm.broker_id);
+    this.outwardForm.brokerage_payer ||= 'PARTY';
+    if (Number(this.outwardForm.brokerage_rate) === 0) {
+      this.outwardForm.brokerage_rate = broker?.default_brokerage_rate ?? 2;
+    }
+  }
+
+  onOutwardBrokeragePayerChange(): void {
+    if (!this.outwardForm.brokerage_payer) {
+      this.outwardForm.add_brokerage = false;
+      this.outwardForm.broker_id = '';
+      this.outwardForm.brokerage_rate = 0;
+    }
   }
 
   onOutwardDateChange(): void {
@@ -747,7 +1031,7 @@ export class App {
       candidate => candidate !== line && candidate.receipt_line_id === stock.receipt_line_id,
     );
     if (itemId === this.rejectReturnItemId) {
-      return Math.max(0, stock.available_quantity -
+      return Math.max(0, stock.paired_available_quantity -
         otherLines.reduce((total, candidate) => total + Number(candidate.quantity || 0), 0));
     }
     const baleAvailable = stock.paired_available_quantity
@@ -772,7 +1056,7 @@ export class App {
       candidate.item_id === line.item_id &&
       candidate.is_active &&
       candidate.effective_from <= this.outwardForm.document_date);
-    return { ...line, unit_rate: rate?.agreed_rate ?? 0 };
+    return { ...line, unit_rate: rate?.agreed_rate ?? Number(this.defaultRate(line.item_id) ?? 0) };
   }
 
   private syncPartyRatesFromInvoice(document: OutwardDocument): void {
@@ -783,6 +1067,10 @@ export class App {
         if (!line.item_id) continue;
         const existingIndex = updated.findIndex(rate =>
           rate.party_id === document.party_id && rate.item_id === line.item_id);
+        const existing = updated[existingIndex];
+        const defaultRate = this.defaultRate(line.item_id);
+        if (defaultRate !== null && Number(line.unit_rate) === Number(defaultRate)
+          && (!existing?.is_active || existing.effective_from > document.document_date)) continue;
         const rate: PartyItemRate = {
           ...(existingIndex >= 0 ? updated[existingIndex] : {}),
           party_id: document.party_id,
@@ -802,6 +1090,7 @@ export class App {
     const legalName = this.legalEntityForm.legal_name.trim();
     const pan = this.legalEntityForm.pan.trim().toUpperCase();
     const gstin = this.legalEntityForm.gstin.trim().toUpperCase();
+    const bankIfsc = this.legalEntityForm.bank_ifsc.trim().toUpperCase();
     const entityType = this.legalEntityForm.entity_type.trim();
     if (this.legalEntitySaving()) return;
     if (!legalName || !entityType || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
@@ -816,12 +1105,22 @@ export class App {
       this.error.set('Enter a valid GSTIN that matches the legal entity PAN.');
       return;
     }
+    if (bankIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bankIfsc)) {
+      this.error.set('Enter a valid 11-character IFSC code (e.g., SBIN0001234).');
+      return;
+    }
 
     const entityId = this.editingLegalEntityId();
     const payload = {
       legal_name: legalName,
       address: this.legalEntityForm.address.trim() || null,
       mobile_number: this.legalEntityForm.mobile_number.trim() || null,
+      email: this.legalEntityForm.email.trim() || null,
+      bank_account_holder: this.legalEntityForm.bank_account_holder.trim() || null,
+      bank_name: this.legalEntityForm.bank_name.trim() || null,
+      bank_branch: this.legalEntityForm.bank_branch.trim() || null,
+      bank_account_number: this.legalEntityForm.bank_account_number.trim() || null,
+      bank_ifsc: bankIfsc || null,
       pan,
       gstin: gstin || null,
       entity_type: entityType,
@@ -860,6 +1159,12 @@ export class App {
       legal_name: entity.legal_name,
       address: entity.address ?? '',
       mobile_number: entity.mobile_number ?? '',
+      email: entity.email ?? '',
+      bank_account_holder: entity.bank_account_holder ?? '',
+      bank_name: entity.bank_name ?? '',
+      bank_branch: entity.bank_branch ?? '',
+      bank_account_number: entity.bank_account_number ?? '',
+      bank_ifsc: entity.bank_ifsc ?? '',
       pan: entity.pan,
       gstin: entity.gstin ?? '',
       entity_type: entity.entity_type,
@@ -879,6 +1184,12 @@ export class App {
       legal_name: '',
       address: '',
       mobile_number: '',
+      email: '',
+      bank_account_holder: '',
+      bank_name: '',
+      bank_branch: '',
+      bank_account_number: '',
+      bank_ifsc: '',
       pan: '',
       gstin: '',
       entity_type: 'PRIVATE_LIMITED_COMPANY',
@@ -892,6 +1203,11 @@ export class App {
       entity_id: this.activeLegalEntities().length === 1 ? this.activeLegalEntities()[0].id : '',
       party_id: '',
       document_date: new Date().toISOString().slice(0, 10),
+      tax_type: 'CGST_SGST',
+      add_brokerage: false,
+      broker_id: '',
+      brokerage_payer: '',
+      brokerage_rate: '',
       notes: '',
     };
     this.outwardLines = [this.newOutwardLine()];
@@ -946,11 +1262,11 @@ export class App {
         stockId,
         (deliveryQuantityByStock.get(stockId) ?? 0) + Number(line.quantity),
       );
+      invoiceQuantityByStock.set(
+        stockId,
+        (invoiceQuantityByStock.get(stockId) ?? 0) + Number(line.quantity),
+      );
       if (line.item_id !== this.rejectReturnItemId) {
-        invoiceQuantityByStock.set(
-          stockId,
-          (invoiceQuantityByStock.get(stockId) ?? 0) + Number(line.quantity),
-        );
         const itemKey = `${stockId}:${line.item_id}`;
         quantityByItem.set(itemKey, (quantityByItem.get(itemKey) ?? 0) + Number(line.quantity));
       }
@@ -967,7 +1283,8 @@ export class App {
         stock.party_id !== this.outwardForm.party_id ||
         !Number.isInteger(Number(line.quantity)) ||
         Number(line.quantity) < 1 ||
-        (deliveryQuantityByStock.get(stock.receipt_line_id) ?? 0) > stock.available_quantity
+        (deliveryQuantityByStock.get(stock.receipt_line_id) ?? 0) > stock.available_quantity ||
+        (invoiceQuantityByStock.get(stock.receipt_line_id) ?? 0) > stock.invoice_available_quantity
       ) return true;
       if (line.item_id === this.rejectReturnItemId) {
         return Number(line.unit_rate) !== 0 || Number(line.tax_rate) !== 0;
@@ -977,9 +1294,7 @@ export class App {
         Number(line.unit_rate) < 0 ||
         !Number.isFinite(Number(line.tax_rate)) ||
         Number(line.tax_rate) < 0 ||
-        Number(line.tax_rate) > 100 ||
-        (invoiceQuantityByStock.get(stock.receipt_line_id) ?? 0) >
-          stock.invoice_available_quantity
+        Number(line.tax_rate) > 100
       ) return true;
       const itemDetail = stock.item_details.find(detail => detail.item_id === line.item_id);
       if (stock.item_details.length && !itemDetail) return true;
@@ -999,6 +1314,13 @@ export class App {
       entity_id: this.outwardForm.entity_id,
       party_id: this.outwardForm.party_id,
       document_date: this.outwardForm.document_date,
+      tax_type: this.outwardForm.tax_type,
+      add_brokerage: this.outwardForm.add_brokerage,
+      broker_id: this.outwardForm.add_brokerage ? (this.outwardForm.broker_id || null) : null,
+      brokerage_payer: this.outwardForm.add_brokerage ? (this.outwardForm.brokerage_payer || null) : null,
+      brokerage_rate: this.outwardForm.add_brokerage && this.outwardForm.brokerage_rate !== ''
+        ? Number(this.outwardForm.brokerage_rate)
+        : 0,
       notes: this.outwardForm.notes.trim() || null,
       lines: this.outwardLines.map(line => ({
         item_id: line.item_id === this.rejectReturnItemId ? null : line.item_id,
@@ -1088,8 +1410,87 @@ export class App {
     return type === 'SUPPLIER_INVOICE' ? 'Supplier invoice' : 'Delivery challan';
   }
 
+  toggleDeletedOutward(): void {
+    if (this.showDeletedOutward()) {
+      this.showDeletedOutward.set(false);
+      return;
+    }
+    this.outwardChanging.set(true);
+    this.error.set('');
+    this.api.get<OutwardDocument[]>('/outward/deleted').subscribe({
+      next: documents => {
+        this.deletedOutwardDocuments.set(documents);
+        this.showDeletedOutward.set(true);
+        this.outwardChanging.set(false);
+      },
+      error: error => {
+        this.outwardChanging.set(false);
+        this.error.set(error?.error?.detail ?? 'Could not load recently deleted documents');
+      },
+    });
+  }
+
+  deleteOutwardDocument(document: OutwardDocument): void {
+    if (this.outwardChanging()) return;
+    if (!window.confirm(`Delete ${document.document_number} and its linked document? Both can be recovered later.`)) return;
+    this.outwardChanging.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.api.delete<OutwardDocument[]>(`/outward/${document.id}`).subscribe({
+      next: documents => {
+        const ids = new Set(documents.map(entry => entry.id));
+        this.outwardDocuments.update(existing => existing.filter(entry => !ids.has(entry.id)));
+        this.deletedOutwardDocuments.update(existing => [...documents, ...existing.filter(entry => !ids.has(entry.id))]);
+        this.printDocuments.update(existing => existing.filter(entry => !ids.has(entry.id)));
+        this.success.set('Document and any linked document moved to Recently deleted.');
+        this.refreshOutwardStock();
+      },
+      error: error => {
+        this.outwardChanging.set(false);
+        this.error.set(error?.error?.detail ?? 'Could not delete outward documents');
+      },
+    });
+  }
+
+  restoreOutwardDocument(document: OutwardDocument): void {
+    if (this.outwardChanging()) return;
+    this.outwardChanging.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.api.post<OutwardDocument[]>(`/outward/${document.id}/restore`, {}).subscribe({
+      next: documents => {
+        const ids = new Set(documents.map(entry => entry.id));
+        this.deletedOutwardDocuments.update(existing => existing.filter(entry => !ids.has(entry.id)));
+        this.outwardDocuments.update(existing => [...documents, ...existing.filter(entry => !ids.has(entry.id))]);
+        this.success.set('Document and any linked document restored.');
+        this.refreshOutwardStock();
+      },
+      error: error => {
+        this.outwardChanging.set(false);
+        this.error.set(error?.error?.detail ?? 'Could not restore outward documents');
+      },
+    });
+  }
+
+  private refreshOutwardStock(): void {
+    this.api.get<AvailableStock[]>('/outward/stock').subscribe({
+      next: stock => {
+        this.availableStock.set(stock);
+        this.outwardChanging.set(false);
+      },
+      error: error => {
+        this.outwardChanging.set(false);
+        this.error.set(error?.error?.detail ?? 'Documents were updated, but stock could not be refreshed. Reload the page.');
+      },
+    });
+  }
+
   outwardQuantityTotal(document: OutwardDocument): number {
     return document.lines.reduce((total, line) => total + line.quantity, 0);
+  }
+
+  invoiceBlankRows(document: OutwardDocument): number[] {
+    return Array.from({ length: Math.max(0, 6 - document.lines.length) }, (_, index) => index);
   }
 
   printOutwardDocument(document: OutwardDocument): void {
@@ -1097,7 +1498,50 @@ export class App {
   }
 
   printOutwardDocuments(): void {
-    setTimeout(() => window.print(), 0);
+    const printPages = Array.from(document.querySelectorAll('.print-document .outward-print-page'))
+      .map(page => page.outerHTML)
+      .join('');
+    if (!printPages) return;
+
+    const printStyles = Array.from(document.styleSheets)
+      .flatMap(styleSheet => {
+        try {
+          return Array.from(styleSheet.cssRules).map(rule => rule.cssText);
+        } catch {
+          return [];
+        }
+      })
+      .join('\n');
+
+    const printWindow = window.open('', '_blank', 'width=900,height=700');
+    if (!printWindow) {
+      this.error.set('Allow popups to print or save the invoice as PDF.');
+      return;
+    }
+
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <title>Invoice and Delivery Challan</title>
+          <style>
+            @page { size: A4 portrait; margin: 0; }
+            * { box-sizing: border-box; }
+            html, body { width: 210mm; min-height: 297mm; margin: 0; padding: 0; background: #fff; }
+            ${printStyles}
+            .outward-print-page { width: 210mm !important; min-height: 297mm !important; margin: 0 !important; padding: 10mm 11mm 9mm !important; box-shadow: none !important; }
+            .outward-print-page:not(:last-child) { break-after: page; }
+          </style>
+        </head>
+        <body>${printPages}</body>
+      </html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 300);
   }
 
   closePrintDocument(): void {
@@ -1120,16 +1564,6 @@ export class App {
       },
       { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Business address' },
       { key: 'gst_number', label: 'GSTIN', type: 'text', maxLength: 15, placeholder: 'GST registration number', optionalLabel: 'Optional' },
-      {
-        key: 'broker_id',
-        label: 'Default broker',
-        type: 'select',
-        optionalLabel: 'Optional',
-        options: [
-          { value: '', label: 'No broker' },
-          ...this.brokers().map(broker => ({ value: broker.id, label: broker.name })),
-        ],
-      },
     ];
   }
 
@@ -1170,7 +1604,6 @@ export class App {
       phone,
       address: this.partyForm.address.trim() || null,
       gst_number: this.partyForm.gst_number.trim().toUpperCase() || null,
-      broker_id: this.partyForm.broker_id || null,
     };
     this.partySaving.set(true);
     this.error.set('');
@@ -1208,7 +1641,6 @@ export class App {
       phone: contact.phone,
       address: party.address ?? '',
       gst_number: party.gst_number ?? '',
-      broker_id: party.broker_id ?? '',
     };
     this.editingPartyId.set(party.id);
     this.error.set('');
@@ -1221,8 +1653,138 @@ export class App {
   }
 
   private resetPartyForm(): void {
-    this.partyForm = { name: '', country_code: '+91', phone: '', address: '', gst_number: '', broker_id: '' };
+    this.partyForm = { name: '', country_code: '+91', phone: '', address: '', gst_number: '' };
     this.editingPartyId.set(null);
+  }
+
+  toggleMasterStatus(kind: ManagedMasterKind, id: string): void {
+    switch (kind) {
+      case 'party': {
+        const record = this.parties().find(entry => entry.id === id);
+        if (record) this.setMasterStatus(record, this.parties, this.partySaving, '/parties', 'Party', record.is_active);
+        break;
+      }
+      case 'broker': {
+        const record = this.brokers().find(entry => entry.id === id);
+        if (record) this.setMasterStatus(record, this.brokers, this.brokerSaving, '/brokers', 'Broker', record.is_active);
+        break;
+      }
+      case 'entity': {
+        const record = this.legalEntities().find(entry => entry.id === id);
+        if (record) this.setMasterStatus(record, this.legalEntities, this.legalEntitySaving, '/legal-entities', 'Legal entity', record.status === 'ACTIVE');
+        break;
+      }
+      case 'item': {
+        const record = this.items().find(entry => entry.id === id);
+        if (record) this.setMasterStatus(record, this.items, this.itemSaving, '/items', 'Program type', record.is_active);
+        break;
+      }
+      case 'category': {
+        const record = this.categories().find(entry => entry.id === id);
+        if (record) this.setMasterStatus(record, this.categories, this.itemCategorySaving, '/item-categories', 'Category', record.is_active);
+        break;
+      }
+    }
+  }
+
+  private setMasterStatus<T extends { id: string }>(
+    record: T, records: WritableSignal<T[]>, saving: WritableSignal<boolean>, path: string, label: string, isActive: boolean,
+  ): void {
+    if (this.user()?.role !== 'admin' || saving()) return;
+    const name = 'legal_name' in record ? String(record.legal_name) : 'name' in record ? String(record.name) : record.id;
+    const action = isActive ? 'Deactivate' : 'Reactivate';
+    const impact = isActive
+      ? label === 'Category'
+        ? 'New items cannot use this category. Existing items remain available.'
+        : 'New transactions and payments will require reactivation. Existing records will be kept.'
+      : 'It will be available for new use again.';
+    if (!window.confirm(`${action} ${label.toLowerCase()} "${name}"? ${impact}`)) return;
+    saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.api.patch<T>(`${path}/${record.id}/status`, { is_active: !isActive }).subscribe({
+      next: updated => {
+        records.update(entries => entries.map(entry => entry.id === updated.id ? updated : entry));
+        if (path === '/parties' && isActive && this.selectedRatePartyId() === record.id) this.selectRateParty('');
+        if (path === '/items' && isActive && this.selectedRateItemId() === record.id) this.selectRateItem('');
+        if (path === '/item-categories' && isActive && !this.editingItemId() && this.itemForm.category_id === record.id) {
+          this.itemForm.category_id = this.categories().find(category => category.is_active)?.id ?? '';
+        }
+        saving.set(false);
+        this.success.set(`${label} ${isActive ? 'deactivated' : 'reactivated'}: ${name}`);
+      },
+      error: error => {
+        saving.set(false);
+        this.error.set(error?.error?.detail ?? `Could not ${action.toLowerCase()} ${label.toLowerCase()}.`);
+      },
+    });
+  }
+
+  deleteMaster(kind: ManagedMasterKind, id: string): void {
+    switch (kind) {
+      case 'party': {
+        const record = this.parties().find(entry => entry.id === id);
+        if (record) this.deleteUnusedMaster(record, this.parties, this.partySaving, '/parties', 'Party', record.name,
+          () => {
+            if (this.editingPartyId() === id) this.resetPartyForm();
+            if (this.selectedRatePartyId() === id) this.selectRateParty('');
+          });
+        break;
+      }
+      case 'broker': {
+        const record = this.brokers().find(entry => entry.id === id);
+        if (record) this.deleteUnusedMaster(record, this.brokers, this.brokerSaving, '/brokers', 'Broker', record.name,
+          () => { if (this.editingBrokerId() === id) this.resetBrokerForm(); });
+        break;
+      }
+      case 'entity': {
+        const record = this.legalEntities().find(entry => entry.id === id);
+        if (record) this.deleteUnusedMaster(record, this.legalEntities, this.legalEntitySaving, '/legal-entities', 'Legal entity', record.legal_name,
+          () => { if (this.editingLegalEntityId() === id) this.resetLegalEntityForm(); });
+        break;
+      }
+      case 'item': {
+        const record = this.items().find(entry => entry.id === id);
+        if (record) this.deleteUnusedMaster(record, this.items, this.itemSaving, '/items', 'Program type', record.name,
+          () => {
+            if (this.editingItemId() === id) this.resetItemForm();
+            if (this.selectedRateItemId() === id) this.selectRateItem('');
+          });
+        break;
+      }
+      case 'category': {
+        const record = this.categories().find(entry => entry.id === id);
+        if (record) this.deleteUnusedMaster(record, this.categories, this.itemCategorySaving, '/item-categories', 'Category', record.name,
+          () => {
+            if (this.editingItemCategoryId() === id) this.resetItemCategoryForm();
+            if (this.itemForm.category_id === id) this.itemForm.category_id = this.categories().find(category => category.is_active)?.id ?? '';
+          });
+        break;
+      }
+    }
+  }
+
+  private deleteUnusedMaster<T extends { id: string }>(
+    record: T, records: WritableSignal<T[]>, saving: WritableSignal<boolean>,
+    path: string, label: string, name: string, afterDelete: () => void,
+  ): void {
+    if (this.user()?.role !== 'admin' || saving()) return;
+    if (!window.confirm(`Permanently delete ${label.toLowerCase()} "${name}"? This cannot be undone. Records in use cannot be deleted; deactivate them instead.`)) return;
+    saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.api.delete<void>(`${path}/${record.id}`).subscribe({
+      next: () => {
+        records.update(entries => entries.filter(entry => entry.id !== record.id));
+        afterDelete();
+        saving.set(false);
+        this.success.set(`${label} deleted: ${name}`);
+      },
+      error: error => {
+        saving.set(false);
+        this.error.set(error?.error?.detail ?? `Could not delete ${label.toLowerCase()}.`);
+      },
+    });
   }
 
   saveFactory(): void {
@@ -1269,6 +1831,55 @@ export class App {
     this.success.set('');
   }
 
+  toggleFactoryStatus(factoryId: string): void {
+    if (this.user()?.role !== 'admin' || this.factorySaving()) return;
+    const factory = this.factories().find(candidate => candidate.id === factoryId);
+    if (!factory) return;
+    const isActive = !factory.is_active;
+    const action = isActive ? 'Reactivate' : 'Deactivate';
+    const impact = isActive
+      ? 'It will be available for new receipts again.'
+      : 'It will no longer be available for new receipts. Existing receipts will be kept.';
+    if (!window.confirm(`${action} factory "${factory.name}"? ${impact}`)) return;
+    this.factorySaving.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.api.patch<Factory>(`/factories/${factory.id}/status`, { is_active: isActive }).subscribe({
+      next: updated => {
+        this.factories.update(factories => factories.map(entry => entry.id === updated.id ? updated : entry));
+        this.factorySaving.set(false);
+        this.success.set(`Factory ${isActive ? 'reactivated' : 'deactivated'}: ${updated.name}`);
+      },
+      error: error => {
+        this.factorySaving.set(false);
+        this.error.set(error?.error?.detail ?? `Could not ${action.toLowerCase()} factory.`);
+      },
+    });
+  }
+
+  deleteFactory(factoryId: string): void {
+    if (this.user()?.role !== 'admin' || this.factorySaving()) return;
+    const factory = this.factories().find(candidate => candidate.id === factoryId);
+    if (!factory || !window.confirm(
+      `Permanently delete factory "${factory.name}"? This cannot be undone. Factories used by receipts cannot be deleted; deactivate them instead.`
+    )) return;
+    this.factorySaving.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.api.delete<void>(`/factories/${factory.id}`).subscribe({
+      next: () => {
+        this.factories.update(factories => factories.filter(entry => entry.id !== factory.id));
+        if (this.editingFactoryId() === factory.id) this.resetFactoryForm();
+        this.factorySaving.set(false);
+        this.success.set(`Factory deleted: ${factory.name}`);
+      },
+      error: error => {
+        this.factorySaving.set(false);
+        this.error.set(error?.error?.detail ?? 'Could not delete factory.');
+      },
+    });
+  }
+
   cancelFactoryEdit(): void {
     if (this.factorySaving()) return;
     this.resetFactoryForm();
@@ -1294,6 +1905,7 @@ export class App {
       name,
       phone,
       address: this.brokerForm.address.trim() || null,
+      default_brokerage_rate: Number(this.brokerForm.default_brokerage_rate),
     };
     this.brokerSaving.set(true);
     this.error.set('');
@@ -1321,6 +1933,95 @@ export class App {
     });
   }
 
+  selectBrokerTab(tab: 'overview' | 'ledger'): void {
+    this.brokerTab.set(tab);
+    if (tab === 'ledger') this.loadBrokerLedgers();
+  }
+
+  loadBrokerLedgers(): void {
+    const brokers = this.brokers();
+    this.allBrokerLedgers.set([]);
+    if (!brokers.length) {
+      this.brokerLedgerLoading.set(false);
+      return;
+    }
+    this.brokerLedgerLoading.set(true);
+    forkJoin(brokers.map(broker => this.api.getBrokerLedger(broker.id))).subscribe({
+      next: ledgers => {
+        this.allBrokerLedgers.set(brokers.map((broker, index) => ({ broker, ledger: ledgers[index] })));
+        this.brokerLedgerLoading.set(false);
+      },
+      error: () => {
+        this.brokerLedgerLoading.set(false);
+        this.error.set('Could not load brokerage ledger.');
+      },
+    });
+  }
+
+  toggleLedgerBroker(brokerId: string, checked: boolean): void {
+    this.selectedBrokerIds.update(selected => checked
+      ? [...selected, brokerId]
+      : selected.filter(id => id !== brokerId));
+  }
+
+  ledgerStatus(entry: BrokerLedgerEntry): string {
+    if (entry.entry_type === 'PARTY_PAID') return 'Paid by party';
+    if (entry.entry_type === 'ACCRUAL') return 'To be payable';
+    if (entry.entry_type === 'PAYMENT') return 'Paid';
+    if (entry.entry_type === 'REVERSAL') return 'Reversed';
+    return 'Adjustment';
+  }
+
+  exportBrokerLedger(): void {
+    const rows = [
+      ['Date', 'Broker', 'Reference', 'Party', 'Status', 'Brokerage', 'Balance effect'],
+      ...this.brokerLedgerEntries().map(entry => [
+        entry.entry_date, entry.brokerName, entry.reference ?? '', entry.party_name ?? '',
+        this.ledgerStatus(entry), String(entry.brokerage_amount), String(entry.signed_amount),
+      ]),
+      ['', '', '', '', 'Payable balance', '', this.brokerPayableBalance().toFixed(2)],
+    ];
+    const csv = rows.map(row => row.map(value => {
+      const text = /^[\s]*[=+@\-]/.test(value) && !/^-\d+(\.\d+)?$/.test(value) ? `'${value}` : value;
+      return `"${text.replaceAll('"', '""')}"`;
+    }).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'brokerage-ledger.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  selectBrokerLedger(brokerId: string): void {
+    this.selectedBrokerId.set(brokerId);
+    this.brokerLedgerLoading.set(true);
+    this.api.getBrokerLedger(brokerId).subscribe({
+      next: ledger => {
+        this.brokerLedger.set(ledger);
+        this.brokerLedgerLoading.set(false);
+      },
+      error: () => this.brokerLedgerLoading.set(false),
+    });
+  }
+
+  recordBrokerPayment(): void {
+    const brokerId = this.selectedBrokerId();
+    const amount = Number(this.brokerPaymentForm.amount);
+    if (!brokerId || !Number.isFinite(amount) || amount <= 0) return;
+    this.api.recordBrokerPayment(brokerId, {
+      entry_date: this.brokerPaymentForm.entry_date,
+      amount,
+      reference: this.brokerPaymentForm.reference.trim() || null,
+      notes: this.brokerPaymentForm.notes.trim() || null,
+    }).subscribe({
+      next: () => {
+        this.brokerPaymentForm = { entry_date: new Date().toISOString().slice(0, 10), amount: '', reference: '', notes: '' };
+        this.selectBrokerLedger(brokerId);
+      },
+    });
+  }
+
   editBroker(brokerId: string): void {
     if (this.user()?.role !== 'admin' || this.brokerSaving()) return;
     const broker = this.brokers().find(candidate => candidate.id === brokerId);
@@ -1331,6 +2032,7 @@ export class App {
       country_code: contact.country_code,
       phone: contact.phone,
       address: broker.address ?? '',
+      default_brokerage_rate: broker.default_brokerage_rate,
     };
     this.editingBrokerId.set(broker.id);
     this.error.set('');
@@ -1343,7 +2045,7 @@ export class App {
   }
 
   private resetBrokerForm(): void {
-    this.brokerForm = { name: '', country_code: '+91', phone: '', address: '' };
+    this.brokerForm = { name: '', country_code: '+91', phone: '', address: '', default_brokerage_rate: 2 };
     this.editingBrokerId.set(null);
   }
 
@@ -1356,17 +2058,20 @@ export class App {
       challan_date: receipt.challan_date ?? '',
     };
     this.editReceiptForm = {
-      party_id: receipt.party_id,
+      party_id: receipt.party_id ?? '',
       factory_id: receipt.factory_id,
       item_id: line?.item_id ?? null,
       receipt_date: receipt.receipt_date,
       lr_number: receipt.lr_number,
+      lr_date: receipt.lr_date ?? null,
+      saree_description: receipt.saree_description ?? '',
       challan_number: receipt.challan_number ?? '',
       challan_date: receipt.challan_date ?? '',
       quantity_received: line?.quantity_received ?? 1,
-      total_item_quantity: receipt.total_item_quantity ?? 1,
+      total_item_quantity: receipt.total_item_quantity ?? line?.quantity_received ?? null,
       bale_number: line?.bale_number ?? '',
       notes: receipt.notes ?? '',
+      program_allocation: Boolean(line?.item_details.length),
       item_details: line?.item_details.map(detail => ({
         item_id: detail.item_id,
         quantity: detail.quantity,
@@ -1416,28 +2121,13 @@ export class App {
     const receiptId = this.editingReceiptId();
     const form = this.editReceiptForm;
     if (this.challanSaving() || !receiptId) return;
-    const totalItemQuantity = form.item_details.length
-      ? this.receiptItemTotal(form.item_details)
-      : Number(form.total_item_quantity);
-
-    if (
-      !form.party_id ||
-      !form.factory_id ||
-      !form.receipt_date ||
-      !form.lr_number.trim() ||
-      !form.bale_number.trim() ||
-      !form.challan_number.trim() ||
-      !form.challan_date ||
-      !Number.isInteger(Number(form.quantity_received)) ||
-      Number(form.quantity_received) < 1 ||
-      !Number.isInteger(totalItemQuantity) ||
-      totalItemQuantity < 1 ||
-      (form.item_details.length > 0 && !this.receiptItemsValid(form.item_details))
-    ) {
-      this.error.set('Complete the party, factory, receipt date, LR, bale, challan, and valid quantities.');
+    const receipt = this.receipts().find(item => item.id === receiptId);
+    // Records saved before LR Date existed can still be corrected without one.
+    const invalid = this.inwardError(form);
+    if (invalid) {
+      this.error.set(invalid);
       return;
     }
-    const receipt = this.receipts().find(item => item.id === receiptId);
     const dispatchWarning = receipt && this.hasReceiptOutwardDocuments(receipt)
       ? ' This parcel is linked to an outward document; party, factory, item, and bale cannot be changed.'
       : '';
@@ -1447,25 +2137,7 @@ export class App {
     this.challanSaving.set(true);
     this.error.set('');
     this.success.set('');
-    this.api.put<Receipt>(`/receipts/${receiptId}`, {
-      party_id: form.party_id,
-      factory_id: form.factory_id,
-      receipt_date: form.receipt_date,
-      lr_number: form.lr_number.trim(),
-      challan_number: form.challan_number.trim(),
-      challan_date: form.challan_date,
-      total_item_quantity: totalItemQuantity,
-      notes: form.notes.trim() || null,
-      lines: [{
-        item_id: form.item_id,
-        bale_number: form.bale_number.trim(),
-        quantity_received: Number(form.quantity_received),
-        item_details: form.item_details.map(detail => ({
-          item_id: detail.item_id,
-          quantity: Number(detail.quantity),
-        })),
-      }],
-    }).subscribe({
+    this.api.put<Receipt>(`/receipts/${receiptId}`, this.inwardPayload(form)).subscribe({
       next: updatedReceipt => {
         this.receipts.update(receipts =>
           receipts.map(receipt => receipt.id === updatedReceipt.id ? updatedReceipt : receipt));
@@ -1481,48 +2153,15 @@ export class App {
   }
 
   saveReceipt(): void {
-    const totalItemQuantity = this.form.item_details.length
-      ? this.receiptItemTotal(this.form.item_details)
-      : Number(this.form.total_item_quantity);
-    if (
-      this.saving() ||
-      !this.form.party_id ||
-      !this.form.factory_id ||
-      !this.form.lr_number.trim() ||
-      !this.form.bale_number.trim() ||
-      !this.form.challan_number.trim() ||
-      !this.form.challan_date ||
-      !this.form.receipt_date ||
-      !Number.isInteger(Number(this.form.quantity_received)) ||
-      Number(this.form.quantity_received) < 1 ||
-      !Number.isInteger(totalItemQuantity) ||
-      totalItemQuantity < 1 ||
-      (this.form.item_details.length > 0 && !this.receiptItemsValid(this.form.item_details))
-    ) {
-      this.error.set('Complete the party, factory, LR, bale, challan, quantities, and date fields.');
+    if (this.saving()) return;
+    const invalid = this.inwardError(this.form);
+    if (invalid) {
+      this.error.set(invalid);
       return;
     }
     this.saving.set(true);
     this.error.set('');
-    this.api.post<Receipt>('/receipts', {
-      party_id: this.form.party_id,
-      factory_id: this.form.factory_id,
-      receipt_date: this.form.receipt_date,
-      lr_number: this.form.lr_number.trim(),
-      challan_number: this.form.challan_number.trim(),
-      challan_date: this.form.challan_date,
-      total_item_quantity: totalItemQuantity,
-      notes: this.form.notes.trim() || null,
-      lines: [{
-        item_id: this.form.item_id,
-        bale_number: this.form.bale_number.trim(),
-        quantity_received: Number(this.form.quantity_received),
-        item_details: this.form.item_details.map(detail => ({
-          item_id: detail.item_id,
-          quantity: Number(detail.quantity),
-        })),
-      }],
-    }).subscribe({
+    this.api.post<Receipt>('/receipts', this.inwardPayload(this.form)).subscribe({
       next: receipt => {
         this.receipts.update(items => [receipt, ...items]);
         this.success.set(`Inward recorded: ${receipt.receipt_number}`);
@@ -1536,7 +2175,7 @@ export class App {
     });
   }
 
-  partyName(id: string): string {
+  partyName(id: string | null): string {
     return this.parties().find(party => party.id === id)?.name ?? '';
   }
 

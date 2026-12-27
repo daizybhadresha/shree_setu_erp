@@ -18,7 +18,6 @@ erDiagram
     PARTIES ||--o{ PARTY_ITEM_RATES : has_rates
     FACTORIES ||--o{ INWARD_RECEIPTS : received_at
     LEGAL_ENTITIES ||--o{ OUTWARD_DOCUMENTS : issues
-    ITEM_CATEGORIES ||--o{ ITEMS : classifies
     ITEMS ||--o{ PARTY_ITEM_RATES : has_rates
 
     INWARD_RECEIPTS ||--|{ INWARD_RECEIPT_LINES : contains
@@ -95,10 +94,8 @@ erDiagram
         uuid id PK
         uuid organisation_id FK
         uuid parent_item_id FK
-        uuid category_id FK
         varchar name
-        text description
-        varchar base_uom
+        numeric default_rate
         boolean is_active
         timestamptz created_at
         timestamptz updated_at

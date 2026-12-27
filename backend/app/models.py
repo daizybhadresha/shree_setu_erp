@@ -30,6 +30,8 @@ class Organisation(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
 
+    __table_args__ = (UniqueConstraint("id", "slug"),)
+
 
 class User(TimestampMixin, Base):
     """Organisation member who can record inward receipts."""
@@ -60,17 +62,13 @@ class Broker(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(40))
     address: Mapped[str | None] = mapped_column(Text)
+    default_brokerage_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("2.00"), nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(["organisation_id"], ["organisations.id"], ondelete="RESTRICT"),
         UniqueConstraint("organisation_id", "id"),
-        Index(
-            "uq_item_categories_org_name_lower",
-            "organisation_id",
-            func.lower(name),
-            unique=True,
-        ),
+        UniqueConstraint("organisation_id", "name"),
     )
 
 
@@ -82,18 +80,14 @@ class Party(TimestampMixin, Base):
     organisation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(40))
+    # Unused by the app; mapped so migrations do not drop the existing data.
+    email: Mapped[str | None] = mapped_column(String(254))
     address: Mapped[str | None] = mapped_column(Text)
     gst_number: Mapped[str | None] = mapped_column(String(15))
-    broker_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(["organisation_id"], ["organisations.id"], ondelete="RESTRICT"),
-        ForeignKeyConstraint(
-            ["organisation_id", "broker_id"],
-            ["brokers.organisation_id", "brokers.id"],
-            ondelete="SET NULL",
-        ),
         UniqueConstraint("organisation_id", "id"),
         UniqueConstraint("organisation_id", "name"),
     )
@@ -128,7 +122,12 @@ class ItemCategory(TimestampMixin, Base):
     __table_args__ = (
         ForeignKeyConstraint(["organisation_id"], ["organisations.id"], ondelete="RESTRICT"),
         UniqueConstraint("organisation_id", "id"),
-        UniqueConstraint("organisation_id", "name"),
+        Index(
+            "uq_item_categories_org_name_lower",
+            "organisation_id",
+            func.lower(name),
+            unique=True,
+        ),
     )
 
 
@@ -143,6 +142,7 @@ class Item(TimestampMixin, Base):
     category_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     base_uom: Mapped[str] = mapped_column(String(20), default="PCS", nullable=False)
+    default_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
     category_record: Mapped[ItemCategory] = relationship()
 
@@ -162,6 +162,7 @@ class Item(TimestampMixin, Base):
             ["items.organisation_id", "items.id"],
             ondelete="RESTRICT",
         ),
+        CheckConstraint("default_rate >= 0", name="ck_items_default_rate_non_negative"),
         UniqueConstraint("organisation_id", "id"),
         UniqueConstraint("organisation_id", "name"),
     )
@@ -176,6 +177,7 @@ class LegalEntity(TimestampMixin, Base):
     legal_name: Mapped[str] = mapped_column(String(200), nullable=False)
     address: Mapped[str | None] = mapped_column(Text)
     mobile_number: Mapped[str | None] = mapped_column(String(40))
+    email: Mapped[str | None] = mapped_column(String(254))
     bank_account_holder: Mapped[str | None] = mapped_column(String(200))
     bank_name: Mapped[str | None] = mapped_column(String(160))
     bank_branch: Mapped[str | None] = mapped_column(String(120))
@@ -231,10 +233,12 @@ class InwardReceipt(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     organisation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     factory_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    party_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    party_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     receipt_number: Mapped[str] = mapped_column(String(40), nullable=False)
     receipt_date: Mapped[date] = mapped_column(Date, nullable=False)
-    lr_number: Mapped[str] = mapped_column(String(100), nullable=False)
+    lr_number: Mapped[str | None] = mapped_column(String(100))
+    lr_date: Mapped[date | None] = mapped_column(Date)
+    saree_description: Mapped[str | None] = mapped_column(String(500))
     challan_number: Mapped[str | None] = mapped_column(String(100))
     challan_date: Mapped[date | None] = mapped_column(Date)
     total_item_quantity: Mapped[int | None] = mapped_column(BigInteger)
@@ -242,10 +246,21 @@ class InwardReceipt(TimestampMixin, Base):
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
 
     __table_args__ = (
-        ForeignKeyConstraint(["factory_id"], ["factories.id"], ondelete="RESTRICT"),
-        ForeignKeyConstraint(["party_id"], ["parties.id"], ondelete="RESTRICT"),
-        ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="RESTRICT"),
-        ForeignKeyConstraint(["organisation_id"], ["organisations.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["organisation_id", "factory_id"],
+            ["factories.organisation_id", "factories.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organisation_id", "party_id"],
+            ["parties.organisation_id", "parties.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organisation_id", "created_by"],
+            ["users.organisation_id", "users.id"],
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("organisation_id", "id"),
         UniqueConstraint("organisation_id", "receipt_number"),
         Index("ix_receipts_org_date", "organisation_id", "receipt_date"),
@@ -264,11 +279,19 @@ class InwardReceiptLine(Base):
     quantity_received: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     __table_args__ = (
-        ForeignKeyConstraint(["receipt_id"], ["inward_receipts.id"], ondelete="RESTRICT"),
-        ForeignKeyConstraint(["item_id"], ["items.id"], ondelete="RESTRICT"),
-        ForeignKeyConstraint(["organisation_id"], ["organisations.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["organisation_id", "receipt_id"],
+            ["inward_receipts.organisation_id", "inward_receipts.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organisation_id", "item_id"],
+            ["items.organisation_id", "items.id"],
+            ondelete="RESTRICT",
+        ),
         CheckConstraint("quantity_received > 0", name="ck_receipt_lines_quantity_positive"),
         UniqueConstraint("organisation_id", "id"),
+        Index("ix_receipt_lines_org_item", "organisation_id", "item_id"),
     )
 
 
@@ -315,6 +338,7 @@ class OutwardDocument(TimestampMixin, Base):
     entity_name: Mapped[str] = mapped_column(String(200), nullable=False)
     entity_address: Mapped[str | None] = mapped_column(Text)
     entity_mobile_number: Mapped[str | None] = mapped_column(String(40))
+    entity_email: Mapped[str | None] = mapped_column(String(254))
     entity_bank_account_holder: Mapped[str | None] = mapped_column(String(200))
     entity_bank_name: Mapped[str | None] = mapped_column(String(160))
     entity_bank_branch: Mapped[str | None] = mapped_column(String(120))
@@ -331,6 +355,12 @@ class OutwardDocument(TimestampMixin, Base):
     subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     tax_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     grand_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    broker_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    brokerage_payer: Mapped[str | None] = mapped_column(String(20))
+    brokerage_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    brokerage_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"), nullable=False)
+    tax_type: Mapped[str] = mapped_column(String(20), default="CGST_SGST", nullable=False)
+    taxable_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     notes: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -351,10 +381,52 @@ class OutwardDocument(TimestampMixin, Base):
             ["parties.organisation_id", "parties.id"],
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["organisation_id", "broker_id"],
+            ["brokers.organisation_id", "brokers.id"],
+            ondelete="SET NULL",
+        ),
         ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="RESTRICT"),
         UniqueConstraint("organisation_id", "id"),
         UniqueConstraint("organisation_id", "entity_id", "document_number"),
         Index("ix_outward_documents_org_date", "organisation_id", "document_date"),
+    )
+
+
+class BrokerLedgerEntry(TimestampMixin, Base):
+    """Signed broker commission accrual, reversal, payment, or adjustment."""
+
+    __tablename__ = "broker_ledger_entries"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    organisation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    broker_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    outward_document_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    entry_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    signed_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["organisation_id"], ["organisations.id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(
+            ["organisation_id", "broker_id"],
+            ["brokers.organisation_id", "brokers.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organisation_id", "outward_document_id"],
+            ["outward_documents.organisation_id", "outward_documents.id"],
+            ondelete="SET NULL",
+        ),
+        ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="RESTRICT"),
+        CheckConstraint(
+            "entry_type IN ('ACCRUAL', 'REVERSAL', 'PAYMENT', 'ADJUSTMENT')",
+            name="ck_broker_ledger_entry_type",
+        ),
+        UniqueConstraint("organisation_id", "id"),
+        Index("ix_broker_ledger_org_broker_date", "organisation_id", "broker_id", "entry_date"),
     )
 
 
@@ -370,6 +442,7 @@ class OutwardDocumentLine(Base):
     item_name: Mapped[str] = mapped_column(String(160), nullable=False)
     bale_number: Mapped[str | None] = mapped_column(String(100))
     source_challan_number: Mapped[str | None] = mapped_column(String(100))
+    source_challan_date: Mapped[date | None] = mapped_column(Date)
     is_reject_return: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
     unit_rate: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
