@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { App } from './app';
-import { ApiService, Factory, Item, ItemCategory, LegalEntity, OutwardDocument, PairedOutwardResponse, Party, PartyItemRate, Receipt } from './api.service';
+import { ApiService, Factory, Item, LegalEntity, OutwardDocument, PairedOutwardResponse, Party, PartyItemRate, Receipt } from './api.service';
 
 describe('Inward-only App', () => {
   let postCalls: Array<{ path: string; body: unknown }>;
@@ -68,17 +68,13 @@ describe('Inward-only App', () => {
               } satisfies LegalEntity);
             }
             if (path === '/items') {
-              const payload = body as { name: string; category_id: string; description: string | null; base_uom: string };
+              const payload = body as { name: string; default_rate: number | null };
               return of({
                 id: 'item-new',
                 parent_item_id: null,
-                category: 'Sarees',
                 ...payload,
                 is_active: true,
               } satisfies Item);
-            }
-            if (path === '/item-categories') {
-              return of({ id: 'category-new', name: 'Thread', is_active: true } satisfies ItemCategory);
             }
             if (path === '/outward/paired') {
               const payload = body as {
@@ -241,11 +237,10 @@ describe('Inward-only App', () => {
               } satisfies LegalEntity);
             }
             if (path.startsWith('/items/')) {
-              const payload = body as { name: string; category_id: string; description: string | null; base_uom: string };
+              const payload = body as { name: string; default_rate: number | null };
               return of({
                 id: 'item-1',
                 parent_item_id: null,
-                category: 'Sarees',
                 ...payload,
                 is_active: true,
               } satisfies Item);
@@ -535,15 +530,10 @@ describe('Inward-only App', () => {
     app.items.set([{
       id: 'item-1',
       parent_item_id: null,
-      category_id: 'category-1',
       name: 'Super Net Hakoba Scut',
-      category: 'Sarees',
-      description: 'Super net Hakoba saree',
-      base_uom: 'PCS',
       is_active: true,
     }]);
     app.selectedRatePartyId.set('party-1');
-    app.selectedRateCategory.set('Sarees');
     app.selectedRateItemId.set('item-1');
     app.partyItemRateForm = {
       agreed_rate: '160',
@@ -560,47 +550,33 @@ describe('Inward-only App', () => {
     expect(app.partyItemRates()[0].agreed_rate).toBe(160);
   });
 
-  it('filters party-rate items by the selected category', () => {
+  it('lists active program types without a category filter', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
     app.items.set([
       {
         id: 'saree-1',
         parent_item_id: null,
-        category_id: 'category-1',
         name: 'Plain Silk Saree',
-        category: 'Sarees',
-        description: null,
-        base_uom: 'PCS',
         is_active: true,
       },
       {
         id: 'dress-1',
         parent_item_id: null,
-        category_id: 'category-2',
         name: 'Cotton Dress',
-        category: 'Dress',
-        description: null,
-        base_uom: 'PCS',
         is_active: true,
       },
     ]);
 
-    app.selectRateCategory('Sarees');
-
-    expect(app.itemCategories()).toEqual(['Dress', 'Sarees']);
-    expect(app.itemsForRateCategory().map(item => item.name)).toEqual(['Plain Silk Saree']);
+    expect(app.itemsForRate().map(item => item.name)).toEqual(['Cotton Dress', 'Plain Silk Saree']);
   });
 
-  it('creates an item with category, description, and normalized UOM', () => {
+  it('creates a program type with only its name and optional rate', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
     app.itemForm = {
       name: ' Plain Silk Saree ',
-      category_id: 'category-1',
-      description: ' Plain silk saree ',
-      base_uom: 'pcs',
-      default_rate: '',
+      default_rate: '0',
     };
 
     app.saveItem();
@@ -609,58 +585,40 @@ describe('Inward-only App', () => {
       path: '/items',
       body: {
         name: 'Plain Silk Saree',
-        category_id: 'category-1',
-        description: 'Plain silk saree',
-        base_uom: 'PCS',
-        default_rate: null,
+        default_rate: 0,
       },
     });
-    expect(app.items()[0].category).toBe('Sarees');
-    expect(app.items()[0].base_uom).toBe('PCS');
+    expect(app.items()[0].default_rate).toBe(0);
   });
 
-  it('creates an item category for the category dropdown', () => {
+  it('rejects a negative program rate', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
-    app.itemCategoryForm = { name: ' Thread ' };
+    app.itemForm = { name: 'Hakoba', default_rate: '-1' };
 
-    app.saveItemCategory();
+    app.saveItem();
 
-    expect(postCalls).toContainEqual({
-      path: '/item-categories',
-      body: { name: 'Thread' },
-    });
-    expect(app.categories()).toContainEqual({
-      id: 'category-new',
-      name: 'Thread',
-      is_active: true,
-    });
+    expect(postCalls.some(call => call.path === '/items')).toBe(false);
+    expect(app.error()).toContain('zero or more');
   });
 
-  it('renders managed categories and fixed manufacturing UOM choices', () => {
+  it('renders a compact program type form with name and rate only', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
     app.token.set('test-token');
     app.activePage.set('items');
-    app.categories.set([
-      { id: 'category-1', name: 'Sarees', is_active: true },
-      { id: 'category-2', name: 'Thread', is_active: true },
-    ]);
     app.user.set({ id: 'user-1', email: 'admin@example.com', display_name: 'Admin', role: 'admin', is_active: true });
     fixture.detectChanges();
     (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.master-data-add')!.click();
     fixture.detectChanges();
 
-    const categorySelect = fixture.nativeElement.querySelector('#drawer-category_id') as HTMLSelectElement;
-    const uomSelect = fixture.nativeElement.querySelector('#drawer-base_uom') as HTMLSelectElement;
-    expect(Array.from(categorySelect.options).map(option => option.textContent?.trim()))
-      .toEqual(['Sarees', 'Thread']);
-    expect(Array.from(uomSelect.options).map(option => option.value)).toContain('CONE');
-    expect(Array.from(uomSelect.options).map(option => option.value)).toContain('MTR');
-
-    app.itemMasterTab.set('categories');
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Available categories"]')).not.toBeNull();
+    const fields = Array.from(
+      (fixture.nativeElement as HTMLElement)
+        .querySelectorAll<HTMLInputElement>('.master-data-drawer-form input'),
+    );
+    expect(fields.map(field => field.id)).toEqual(['drawer-name', 'drawer-default_rate']);
+    expect(fields[1].min).toBe('0');
+    expect(fields[1].step).toBe('0.01');
   });
 
   it('loads the saved party-item rate when the outward party and item are selected', () => {
@@ -694,13 +652,6 @@ describe('Inward-only App', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
     app.token.set('test-token');
-    app.user.set({
-      id: 'user-1',
-      email: 'admin@example.com',
-      display_name: 'Admin',
-      role: 'admin',
-      is_active: true,
-    });
     app.activePage.set('entities');
     app.legalEntityForm = {
       legal_name: 'Kankai Textiles',
@@ -718,9 +669,8 @@ describe('Inward-only App', () => {
       status: 'ACTIVE',
     };
     fixture.detectChanges();
-
-    const addButton: HTMLButtonElement = fixture.nativeElement.querySelector('.master-data-add');
-    addButton.click();
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('.master-data-add')?.click();
     fixture.detectChanges();
 
     const button: HTMLButtonElement = fixture.nativeElement.querySelector('.master-data-drawer-form button[type="submit"]');
@@ -736,7 +686,6 @@ describe('Inward-only App', () => {
         legal_name: 'Kankai Textiles',
         address: null,
         mobile_number: null,
-        email: null,
         bank_account_holder: null,
         bank_name: null,
         bank_branch: null,
@@ -791,10 +740,6 @@ describe('Inward-only App', () => {
       id: 'item-1',
       parent_item_id: null,
       name: 'Saree',
-      category_id: 'category-1',
-      category: 'Sarees',
-      description: null,
-      base_uom: 'PCS',
       is_active: true,
     }]);
     app.outwardLines = [
@@ -858,19 +803,19 @@ describe('Inward-only App', () => {
     const root = fixture.nativeElement as HTMLElement;
     const invoiceTable = root.querySelector('.tax-invoice .tax-line-table');
     expect(invoiceTable?.querySelector('thead')?.textContent).not.toContain('Bale');
-    expect(invoiceTable?.querySelector('tbody tr td:nth-child(5)')?.textContent).toBe('2');
+    expect(invoiceTable?.querySelector('tbody tr td:nth-child(3)')?.textContent).toBe('2');
     expect(invoiceTable?.querySelector('tbody tr:nth-child(2)')?.textContent).toContain('Reject Return');
-    expect(invoiceTable?.querySelector('tbody tr:nth-child(2) td:nth-child(5)')?.textContent).toBe('1');
+    expect(invoiceTable?.querySelector('tbody tr:nth-child(2) td:nth-child(3)')?.textContent).toBe('1');
     expect(invoiceTable?.querySelector('tfoot .tax-col-qty')?.textContent).toContain('3');
-    expect(root.querySelector('.outward-print-page:last-child')?.textContent).toContain('DC-2026-KT-0001');
-    expect(root.querySelector('.tax-payment-details')?.textContent).toContain('State Bank of India');
-    expect(root.querySelector('.tax-payment-details')?.textContent).toContain('123456789012');
-    expect(root.querySelector('.tax-payment-details')?.textContent).toContain('SBIN0001234');
-    expect(root.querySelector('.outward-print-page:last-child .challan-title h1')?.textContent)
-      .toContain('DELIVERY CHALLAN');
-    expect(root.querySelector('.outward-print-page:last-child .challan-party-grid')?.textContent)
+    expect(root.querySelector('.tax-party')?.textContent).toContain('DC-2026-KT-0001');
+    expect(root.querySelector('.tax-bank')?.textContent).toContain('State Bank of India');
+    expect(root.querySelector('.tax-bank')?.textContent).toContain('123456789012');
+    expect(root.querySelector('.tax-bank')?.textContent).toContain('SBIN0001234');
+    expect(root.querySelector('.outward-print-page:last-child .print-header > p')?.textContent)
+      .toBe('Delivery Challan');
+    expect(root.querySelector('.outward-print-page:last-child .print-parties')?.textContent)
       .toContain('Supplier');
-    expect(root.querySelector('.outward-print-page:last-child .challan-total-row')?.textContent)
+    expect(root.querySelector('.outward-print-page:last-child .print-total-row')?.textContent)
       .toContain('3');
     expect(root.textContent).toContain('Print / Save as PDF');
 
@@ -920,21 +865,13 @@ describe('Inward-only App', () => {
       {
         id: 'item-1',
         parent_item_id: null,
-        category_id: 'category-1',
         name: 'Butta Patti',
-        category: 'Sarees',
-        description: null,
-        base_uom: 'PCS',
         is_active: true,
       },
       {
         id: 'item-2',
         parent_item_id: null,
-        category_id: 'category-1',
         name: 'Hakoba',
-        category: 'Sarees',
-        description: null,
-        base_uom: 'PCS',
         is_active: true,
       },
     ]);
@@ -1185,21 +1122,13 @@ describe('Inward-only App', () => {
       {
         id: 'item-1',
         parent_item_id: null,
-        category_id: 'category-1',
         name: 'BUTTA Patti',
-        category: 'Sarees',
-        description: null,
-        base_uom: 'PCS',
         is_active: true,
       },
       {
         id: 'item-2',
         parent_item_id: null,
-        category_id: 'category-1',
         name: 'Hakoba',
-        category: 'Sarees',
-        description: null,
-        base_uom: 'PCS',
         is_active: true,
       },
     ];
@@ -1232,7 +1161,7 @@ describe('Inward-only App', () => {
         factory_id: 'factory-1',
         receipt_date: app.form.receipt_date,
         lr_number: 'LR-001',
-        lr_date: null,
+        lr_date: '',
         saree_description: null,
         challan_number: 'CH-001',
         challan_date: '2026-12-18',
@@ -1299,7 +1228,7 @@ describe('Inward-only App', () => {
     fixture.detectChanges();
 
     expect(Array.from(root.querySelectorAll('.program-summary dd')).map(cell => cell.textContent))
-      .toEqual(['250', '220', '30']);
+      .toEqual(['250 PCS', '220 PCS', '30 PCS']);
 
     app.saveReceipt();
     expect(postCalls[0].body).toMatchObject({
@@ -1340,8 +1269,8 @@ describe('Inward-only App', () => {
   it('prefills the default program rate unless the party has its own rate', () => {
     const app = TestBed.createComponent(App).componentInstance;
     app.items.set([{
-      id: 'item-1', parent_item_id: null, category_id: 'category-1', name: 'Hakoba', category: 'Sarees',
-      description: null, base_uom: 'PCS', default_rate: 40, is_active: true,
+      id: 'item-1', parent_item_id: null, name: 'Hakoba',
+      default_rate: 40, is_active: true,
     }]);
     const line = { item_id: 'item-1', receipt_line_id: '', quantity: 1, unit_rate: 0, tax_rate: 0 };
     app.outwardForm.party_id = 'party-1';
@@ -1384,7 +1313,7 @@ describe('Inward-only App', () => {
       item_id: 'item-2',
       receipt_date: '2026-12-20',
       lr_number: ' LR-UPDATED ',
-      lr_date: null,
+      lr_date: '',
       saree_description: '',
       challan_number: ' CH-001 ',
       challan_date: '2026-12-19',
@@ -1407,7 +1336,6 @@ describe('Inward-only App', () => {
         factory_id: 'factory-2',
         receipt_date: '2026-12-20',
         lr_number: 'LR-UPDATED',
-        lr_date: null,
         saree_description: null,
         challan_number: 'CH-001',
         challan_date: '2026-12-19',

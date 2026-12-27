@@ -10,11 +10,13 @@ import {
   BrokerLedger,
   BrokerLedgerEntry,
   Factory,
+  InventoryDashboard,
   Item,
-  ItemCategory,
   LegalEntity,
   OutwardDocument,
   PairedOutwardResponse,
+  ParcelDetail,
+  ParcelRegister,
   Party,
   PartyItemRate,
   Receipt,
@@ -27,9 +29,11 @@ import {
   MasterDataPanelComponent,
 } from './master-data-panel.component';
 
-type PageId = 'home' | 'inward' | 'outward' | 'parties' | 'brokers' | 'factories' | 'entities' | 'items';
+type PageId = 'home' | 'inventory' | 'inward' | 'outward' | 'parties' | 'brokers' | 'factories' | 'entities' | 'items';
 type OutwardDocumentType = OutwardDocument['document_type'];
-type ManagedMasterKind = 'party' | 'broker' | 'entity' | 'item' | 'category';
+type ManagedMasterKind = 'party' | 'broker' | 'entity' | 'item';
+type InventoryFilterKey = 'challan' | 'party' | 'quantity' | 'program' | 'invoice' | 'dc';
+type InventorySortKey = InventoryFilterKey;
 
 interface OutwardFormLine {
   item_id: string;
@@ -50,7 +54,7 @@ interface InwardForm {
   item_id: string | null;
   receipt_date: string;
   lr_number: string;
-  lr_date: string | null;
+  lr_date: string;
   bale_number: string;
   quantity_received: number | null;
   total_item_quantity: number | null;
@@ -60,6 +64,18 @@ interface InwardForm {
   notes: string;
   program_allocation: boolean;
   item_details: ReceiptItemFormLine[];
+}
+
+const inventoryFilterKeys: InventoryFilterKey[] = [
+  'challan', 'party', 'quantity', 'program', 'invoice', 'dc',
+];
+
+function emptyInventoryFilters(): Record<InventoryFilterKey, string[]> {
+  return { challan: [], party: [], quantity: [], program: [], invoice: [], dc: [] };
+}
+
+function emptyInventoryFilterQueries(): Record<InventoryFilterKey, string> {
+  return { challan: '', party: '', quantity: '', program: '', invoice: '', dc: '' };
 }
 
 function localToday(): string {
@@ -115,10 +131,7 @@ export class App {
   readonly partySaving = signal(false);
   readonly editingPartyId = signal<string | null>(null);
   readonly partyTab = signal<'overview' | 'rates'>('overview');
-  readonly itemMasterTab = signal<'items' | 'categories'>('items');
   readonly itemSaving = signal(false);
-  readonly itemCategorySaving = signal(false);
-  readonly editingItemCategoryId = signal<string | null>(null);
   readonly editingItemId = signal<string | null>(null);
   readonly factorySaving = signal(false);
   readonly editingFactoryId = signal<string | null>(null);
@@ -143,17 +156,26 @@ export class App {
   readonly rejectReturnItemId = '__reject_return__';
   readonly selectedRatePartyId = signal('');
   readonly partyItemRates = signal<PartyItemRate[]>([]);
-  readonly selectedRateCategory = signal('');
   readonly selectedRateItemId = signal('');
   readonly rateSaving = signal(false);
+  readonly inventoryDashboard = signal<InventoryDashboard | null>(null);
+  readonly inventoryLoading = signal(false);
+  readonly inventoryDetailLoading = signal(false);
+  readonly selectedParcel = signal<ParcelDetail | null>(null);
+  readonly inventorySearch = signal('');
+  readonly inventoryFilters = signal<Record<InventoryFilterKey, string[]>>(emptyInventoryFilters());
+  readonly inventoryFilterQueries = signal<Record<InventoryFilterKey, string>>(emptyInventoryFilterQueries());
+  readonly inventorySortKey = signal<InventorySortKey>('challan');
+  readonly inventorySortDirection = signal<'asc' | 'desc'>('asc');
+  readonly inventoryPage = signal(1);
+  readonly inventoryPageSize = signal(10);
 
   organisation = localStorage.getItem('shree_setu_org') ?? '';
   loginEmail = '';
   loginPassword = '';
   loginBusy = false;
   partyForm = { name: '', country_code: '+91', phone: '', address: '', gst_number: '' };
-  itemForm = { name: '', category_id: '', description: '', base_uom: 'PCS', default_rate: '' as string | number };
-  itemCategoryForm = { name: '' };
+  itemForm = { name: '', default_rate: '' as string | number };
   partyItemRateForm = {
     agreed_rate: '',
     effective_from: new Date().toISOString().slice(0, 10),
@@ -211,13 +233,7 @@ export class App {
     { key: 'entity_type', label: 'Entity type' },
   ];
   readonly itemColumns: MasterDataColumn[] = [
-    { key: 'category', label: 'Category' },
-    { key: 'default_rate', label: 'Default rate' },
-    { key: 'uom', label: 'UOM' },
-    { key: 'description', label: 'Description' },
-  ];
-  readonly categoryColumns: MasterDataColumn[] = [
-    { key: 'record_type', label: 'Type' },
+    { key: 'default_rate', label: 'Default rate (₹)', filterType: 'number' },
   ];
   readonly factoryFields: MasterDataField[] = [
     { key: 'name', label: 'Factory name *', type: 'text', required: true, maxLength: 160, placeholder: 'Factory name' },
@@ -276,43 +292,17 @@ export class App {
   get itemFields(): MasterDataField[] {
     return [
       { key: 'name', label: 'Program type name *', type: 'text', required: true, maxLength: 160, placeholder: 'Hakoba' },
-      { key: 'default_rate', label: 'Default rate (₹)', type: 'number', placeholder: '0.00', optionalLabel: 'Optional' },
       {
-        key: 'category_id',
-        label: 'Category *',
-        type: 'select',
-        required: true,
-        options: this.categories()
-          .filter(category => category.is_active || category.id === this.items().find(item => item.id === this.editingItemId())?.category_id)
-          .map(category => ({ value: category.id, label: category.name + (category.is_active ? '' : ' (Inactive)') })),
-      },
-      { key: 'description', label: 'Description', type: 'textarea', placeholder: 'Description', optionalLabel: 'Optional' },
-      {
-        key: 'base_uom',
-        label: 'Base UOM *',
-        type: 'select',
-        required: true,
-        options: [
-          { value: 'PCS', label: 'PCS — Piece' },
-          { value: 'MTR', label: 'MTR — Meter' },
-          { value: 'KG', label: 'KG — Kilogram' },
-          { value: 'G', label: 'G — Gram' },
-          { value: 'LTR', label: 'LTR — Litre' },
-          { value: 'ML', label: 'ML — Millilitre' },
-          { value: 'CONE', label: 'CONE — Cone' },
-          { value: 'SET', label: 'SET — Set' },
-          { value: 'DOZEN', label: 'DOZEN' },
-          { value: 'ROLL', label: 'ROLL' },
-          { value: 'BOX', label: 'BOX' },
-          { value: 'PAIR', label: 'PAIR' },
-          { value: 'BUNDLE', label: 'BUNDLE' },
-        ],
+        key: 'default_rate',
+        label: 'Default rate (₹)',
+        type: 'number',
+        min: 0,
+        step: 0.01,
+        placeholder: '0.00',
+        optionalLabel: 'Optional',
       },
     ];
   }
-  readonly itemCategoryFields: MasterDataField[] = [
-    { key: 'name', label: 'Category name *', type: 'text', required: true, maxLength: 100, placeholder: 'Raw Materials' },
-  ];
 
   parties = signal<Party[]>([]);
   brokers = signal<Broker[]>([]);
@@ -326,7 +316,6 @@ export class App {
   outwardDocuments = signal<OutwardDocument[]>([]);
   availableStock = signal<AvailableStock[]>([]);
   items = signal<Item[]>([]);
-  categories = signal<ItemCategory[]>([]);
 
   form = newInwardForm();
 
@@ -341,6 +330,52 @@ export class App {
       return searchText.toLowerCase().includes(query);
     });
   });
+  readonly inventoryMetrics = computed(() => this.inventoryDashboard()?.metrics ?? {
+    total_quantity_received: 0,
+    total_quantity_programmed: 0,
+    total_invoice_generated: 0,
+    total_dc_generated: 0,
+  });
+  readonly inventoryFilteredRows = computed(() => {
+    const query = this.inventorySearch().trim().toLowerCase();
+    const filters = this.inventoryFilters();
+    const rows = (this.inventoryDashboard()?.parcels ?? []).filter(row => {
+      if (query && !row.search_text.toLowerCase().includes(query)) return false;
+      return inventoryFilterKeys.every(key => {
+        const selected = filters[key];
+        return !selected.length || selected.includes(this.inventoryFilterValue(row, key));
+      });
+    });
+    const key = this.inventorySortKey();
+    const direction = this.inventorySortDirection() === 'asc' ? 1 : -1;
+    return [...rows].sort((left, right) => {
+      const comparison = key === 'quantity'
+        ? left.quantity - right.quantity
+        : this.inventoryFilterValue(left, key).localeCompare(
+            this.inventoryFilterValue(right, key),
+            undefined,
+            { numeric: true, sensitivity: 'base' },
+          );
+      return comparison * direction;
+    });
+  });
+  readonly inventoryPageCount = computed(() =>
+    Math.max(1, Math.ceil(this.inventoryFilteredRows().length / this.inventoryPageSize()))
+  );
+  readonly inventoryPagedRows = computed(() => {
+    const page = Math.min(this.inventoryPage(), this.inventoryPageCount());
+    const start = (page - 1) * this.inventoryPageSize();
+    return this.inventoryFilteredRows().slice(start, start + this.inventoryPageSize());
+  });
+  readonly inventoryResultStart = computed(() =>
+    this.inventoryFilteredRows().length ? (Math.min(this.inventoryPage(), this.inventoryPageCount()) - 1) * this.inventoryPageSize() + 1 : 0
+  );
+  readonly inventoryResultEnd = computed(() =>
+    Math.min(this.inventoryResultStart() + this.inventoryPagedRows().length - 1, this.inventoryFilteredRows().length)
+  );
+  readonly inventoryActiveFilterCount = computed(() =>
+    Object.values(this.inventoryFilters()).reduce((count, values) => count + values.length, 0)
+  );
   readonly partyPanelEntries = computed<MasterDataEntry[]>(() =>
     this.parties().map(party => ({
       id: party.id,
@@ -424,22 +459,10 @@ export class App {
       id: item.id,
       name: item.name,
       values: {
-        category: item.category,
         default_rate: item.default_rate != null ? `₹${item.default_rate}` : '—',
-        uom: item.base_uom,
-        description: item.description ?? '—',
       },
       status: item.is_active ? 'Active' : 'Inactive',
-      details: [item.category, item.base_uom, item.description]
-        .filter((detail): detail is string => Boolean(detail))
-        .join(' · '),
-    })));
-  readonly itemCategoryPanelEntries = computed<MasterDataEntry[]>(() =>
-    this.categories().map(category => ({
-      id: category.id,
-      name: category.name,
-      values: { record_type: 'Category' },
-      status: category.is_active ? 'Active' : 'Inactive',
+      details: item.default_rate != null ? String(item.default_rate) : '',
     })));
   readonly totalReceipts = computed(() => this.receipts().length);
   readonly totalPieces = computed(() =>
@@ -454,12 +477,32 @@ export class App {
   readonly navItems: { id: PageId; label: string }[] = [
     { id: 'home', label: 'Home' },
     { id: 'inward', label: 'Inward Parcel' },
+    { id: 'inventory', label: 'Program & Inventory' },
     { id: 'outward', label: 'Outward' },
     { id: 'parties', label: 'Parties' },
     { id: 'items', label: 'Program Types' },
     { id: 'brokers', label: 'Brokers' },
     { id: 'entities', label: 'Legal Entities' },
     { id: 'factories', label: 'Factories' },
+  ];
+  readonly navSections = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      items: this.navItems.filter(item => item.id === 'home'),
+    },
+    {
+      id: 'operations',
+      label: 'Operations',
+      items: this.navItems.filter(item =>
+        ['inward', 'inventory', 'outward'].includes(item.id)),
+    },
+    {
+      id: 'business-setup',
+      label: 'Business Setup',
+      items: this.navItems.filter(item =>
+        ['parties', 'items', 'brokers', 'entities', 'factories'].includes(item.id)),
+    },
   ];
 
   constructor() {
@@ -513,7 +556,6 @@ export class App {
       legalEntities: this.api.get<LegalEntity[]>('/legal-entities'),
       factories: this.api.get<Factory[]>('/factories?include_inactive=true'),
       items: this.api.get<Item[]>('/items?include_inactive=true'),
-      itemCategories: this.api.get<ItemCategory[]>('/item-categories?include_inactive=true'),
       receipts: this.api.get<Receipt[]>('/receipts'),
       outwardDocuments: this.api.get<OutwardDocument[]>('/outward'),
       availableStock: this.api.get<AvailableStock[]>('/outward/stock'),
@@ -526,10 +568,6 @@ export class App {
         this.legalEntities.set(data.legalEntities);
         this.factories.set(data.factories);
         this.items.set(data.items);
-        this.categories.set(data.itemCategories);
-        if (!this.itemForm.category_id) {
-          this.itemForm.category_id = data.itemCategories.find(category => category.is_active)?.id ?? '';
-        }
         this.receipts.set(data.receipts);
         this.outwardDocuments.set(data.outwardDocuments);
         this.availableStock.set(data.availableStock);
@@ -538,9 +576,6 @@ export class App {
           ? this.selectedRatePartyId()
           : this.parties().find(party => party.is_active)?.id ?? '';
         this.selectedRatePartyId.set(selectedPartyId);
-        if (this.items().length && !this.selectedRateCategory()) {
-          this.selectedRateCategory.set(this.itemCategories()[0] ?? '');
-        }
         this.loading.set(false);
       },
       error: error => {
@@ -565,9 +600,144 @@ export class App {
   selectPage(page: PageId): void {
     this.activePage.set(page);
     if (page === 'parties') this.partyTab.set('overview');
+    if (page === 'inventory') {
+      this.selectedParcel.set(null);
+      this.loadInventory();
+    }
     this.search.set('');
     this.error.set('');
     this.success.set('');
+  }
+
+  loadInventory(force = false): void {
+    if (this.inventoryLoading() || (!force && this.inventoryDashboard())) return;
+    this.inventoryLoading.set(true);
+    this.api.get<InventoryDashboard>('/inventory').subscribe({
+      next: dashboard => {
+        this.inventoryDashboard.set(dashboard);
+        this.inventoryLoading.set(false);
+        this.inventoryPage.set(1);
+      },
+      error: error => {
+        this.inventoryLoading.set(false);
+        this.error.set(error?.error?.detail ?? 'Could not load Program & Inventory.');
+      },
+    });
+  }
+
+  openParcelDetail(inwardReceiptId: string): void {
+    this.inventoryDetailLoading.set(true);
+    this.error.set('');
+    this.api.get<ParcelDetail>(`/inventory/${inwardReceiptId}`).subscribe({
+      next: detail => {
+        this.selectedParcel.set(detail);
+        this.inventoryDetailLoading.set(false);
+      },
+      error: error => {
+        this.inventoryDetailLoading.set(false);
+        this.error.set(error?.error?.detail ?? 'Could not load parcel details.');
+      },
+    });
+  }
+
+  closeParcelDetail(): void {
+    this.selectedParcel.set(null);
+    this.error.set('');
+  }
+
+  updateInventorySearch(value: string): void {
+    this.inventorySearch.set(value);
+    this.inventoryPage.set(1);
+  }
+
+  updateInventoryFilterQuery(key: InventoryFilterKey, value: string): void {
+    this.inventoryFilterQueries.update(queries => ({ ...queries, [key]: value }));
+  }
+
+  inventoryFilterQuery(key: InventoryFilterKey): string {
+    return this.inventoryFilterQueries()[key];
+  }
+
+  isInventoryFilterSelected(key: InventoryFilterKey, value: string): boolean {
+    return this.inventoryFilters()[key].includes(value);
+  }
+
+  inventoryFilterOptions(key: InventoryFilterKey): string[] {
+    const query = this.inventoryFilterQueries()[key].trim().toLowerCase();
+    return [...new Set(
+      (this.inventoryDashboard()?.parcels ?? [])
+        .map(row => this.inventoryFilterValue(row, key)),
+    )]
+      .filter(value => !query || value.toLowerCase().includes(query))
+      .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+  }
+
+  inventoryFilterValue(row: ParcelRegister, key: InventoryFilterKey): string {
+    switch (key) {
+      case 'challan': return row.challan_number || 'Pending';
+      case 'party': return row.party;
+      case 'quantity': return String(row.quantity);
+      case 'program': return row.program_status;
+      case 'invoice': return row.invoice_status;
+      case 'dc': return row.dc_status;
+    }
+  }
+
+  toggleInventoryFilter(key: InventoryFilterKey, value: string): void {
+    const current = this.inventoryFilters()[key];
+    const next = current.includes(value)
+      ? current.filter(candidate => candidate !== value)
+      : [...current, value];
+    this.inventoryFilters.update(filters => ({ ...filters, [key]: next }));
+    this.inventoryPage.set(1);
+  }
+
+  clearInventoryFilter(key: InventoryFilterKey): void {
+    this.inventoryFilters.update(filters => ({ ...filters, [key]: [] }));
+    this.inventoryFilterQueries.update(queries => ({ ...queries, [key]: '' }));
+    this.inventoryPage.set(1);
+  }
+
+  clearInventoryFilters(): void {
+    this.inventoryFilters.set(emptyInventoryFilters());
+    this.inventoryFilterQueries.set(emptyInventoryFilterQueries());
+    this.inventorySearch.set('');
+    this.inventoryPage.set(1);
+  }
+
+  sortInventory(key: InventorySortKey): void {
+    if (this.inventorySortKey() === key) {
+      this.inventorySortDirection.update(direction => direction === 'asc' ? 'desc' : 'asc');
+    } else {
+      this.inventorySortKey.set(key);
+      this.inventorySortDirection.set('asc');
+    }
+    this.inventoryPage.set(1);
+  }
+
+  setInventoryPage(page: number): void {
+    this.inventoryPage.set(Math.min(Math.max(1, page), this.inventoryPageCount()));
+  }
+
+  exportInventory(): void {
+    const headers = ['Challan Number', 'Party', 'Quantity', 'Program', 'Invoice', 'DC'];
+    const rows = this.inventoryFilteredRows().map(row => [
+      row.challan_number ?? 'Pending',
+      row.party,
+      String(row.quantity),
+      row.program_status,
+      row.invoice_status,
+      row.dc_status,
+    ]);
+    const csv = [headers, ...rows]
+      .map(row => row.map(value => `"${value.replaceAll('"', '""')}"`).join(','))
+      .join('\r\n');
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `program-inventory-${localToday()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   private newOutwardLine(): OutwardFormLine {
@@ -583,17 +753,9 @@ export class App {
     this.selectRateItem('');
   }
 
-  itemCategories(): string[] {
-    return [...new Set(this.items()
-      .filter(item => item.is_active)
-      .map(item => item.category.trim())
-      .filter(Boolean))]
-      .sort((a, b) => a.localeCompare(b));
-  }
-
-  itemsForRateCategory(): Item[] {
+  itemsForRate(): Item[] {
     return this.items()
-      .filter(item => item.is_active && item.category === this.selectedRateCategory())
+      .filter(item => item.is_active)
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -602,15 +764,14 @@ export class App {
   }
 
   selectableSareeItems(): Item[] {
-    return this.selectableItems().filter(item => item.base_uom.toUpperCase() === 'PCS');
+    return this.selectableItems();
   }
 
   editableReceiptSareeItems(): Item[] {
     const receipt = this.editingReceipt();
     const existingIds = new Set(receipt?.lines.flatMap(line =>
       [line.item_id, ...line.item_details.map(detail => detail.item_id)]) ?? []);
-    return this.items().filter(item =>
-      item.base_uom.toUpperCase() === 'PCS' && (item.is_active || existingIds.has(item.id)));
+    return this.items().filter(item => item.is_active || existingIds.has(item.id));
   }
 
   receiptItemTotal(lines: ReceiptItemFormLine[]): number {
@@ -709,11 +870,6 @@ export class App {
     return parentName ? `${parentName} · ${item.name}` : item.name;
   }
 
-  selectRateCategory(category: string): void {
-    this.selectedRateCategory.set(category);
-    this.selectRateItem('');
-  }
-
   selectRateItem(itemId: string): void {
     this.selectedRateItemId.set(itemId);
     const savedRate = this.partyItemRates().find(rate =>
@@ -725,12 +881,10 @@ export class App {
     };
   }
 
-  ratesForSelectedPartyAndCategory(): PartyItemRate[] {
+  ratesForSelectedParty(): PartyItemRate[] {
     return this.partyItemRates()
       .filter(rate => {
-        const item = this.items().find(candidate => candidate.id === rate.item_id);
-        return rate.party_id === this.selectedRatePartyId() &&
-          item?.category === this.selectedRateCategory();
+        return rate.party_id === this.selectedRatePartyId();
       })
       .sort((a, b) => {
         const aName = this.items().find(item => item.id === a.item_id)?.name ?? '';
@@ -745,7 +899,7 @@ export class App {
     const agreedRate = Number(this.partyItemRateForm.agreed_rate);
     if (!partyId || !itemId || !this.partyItemRateForm.effective_from ||
       !Number.isFinite(agreedRate) || agreedRate < 0) {
-      this.error.set('Select a party, category, and program type, then enter a valid rate and effective date.');
+      this.error.set('Select a party and program type, then enter a valid rate and effective date.');
       return;
     }
 
@@ -779,19 +933,18 @@ export class App {
 
   saveItem(): void {
     if (this.itemSaving()) return;
+    const rawRate = String(this.itemForm.default_rate ?? '').trim();
+    const defaultRate = rawRate ? Number(rawRate) : null;
     const payload = {
       name: this.itemForm.name.trim(),
-      category_id: this.itemForm.category_id,
-      description: this.itemForm.description.trim() || null,
-      base_uom: this.itemForm.base_uom.trim().toUpperCase(),
-      default_rate: String(this.itemForm.default_rate ?? '').trim() ? Number(this.itemForm.default_rate) : null,
+      default_rate: defaultRate,
     };
-    if (!payload.name || !payload.category_id || !payload.base_uom) {
-      this.error.set('Enter a program type name and select a category and base UOM.');
+    if (!payload.name) {
+      this.error.set('Enter a program type name.');
       return;
     }
-    if (payload.default_rate !== null && !(payload.default_rate >= 0)) {
-      this.error.set('Default rate cannot be negative.');
+    if (payload.default_rate !== null && (!Number.isFinite(payload.default_rate) || payload.default_rate < 0)) {
+      this.error.set('Enter a valid default rate of zero or more.');
       return;
     }
 
@@ -821,72 +974,12 @@ export class App {
     });
   }
 
-  saveItemCategory(): void {
-    if (this.itemCategorySaving()) return;
-    const name = this.itemCategoryForm.name.trim();
-    if (!name) {
-      this.error.set('Enter a category name.');
-      return;
-    }
-
-    this.itemCategorySaving.set(true);
-    this.error.set('');
-    this.success.set('');
-    const categoryId = this.editingItemCategoryId();
-    const request = categoryId
-      ? this.api.patch<ItemCategory>(`/item-categories/${categoryId}`, { name })
-      : this.api.post<ItemCategory>('/item-categories', { name });
-    request.subscribe({
-      next: category => {
-        const previousName = this.categories().find(existing => existing.id === category.id)?.name;
-        this.categories.update(categories => (categoryId
-          ? categories.map(existing => existing.id === category.id ? category : existing)
-          : [...categories, category]).sort((a, b) => a.name.localeCompare(b.name)));
-        if (categoryId) {
-          this.items.update(items => items.map(item =>
-            item.category_id === category.id ? { ...item, category: category.name } : item));
-          if (previousName && this.selectedRateCategory() === previousName) this.selectedRateCategory.set(category.name);
-        }
-        if (!this.itemForm.category_id) this.itemForm.category_id = category.id;
-        this.resetItemCategoryForm();
-        this.itemCategorySaving.set(false);
-        this.success.set(`Category ${categoryId ? 'updated' : 'added'}: ${category.name}`);
-      },
-      error: error => {
-        this.itemCategorySaving.set(false);
-        this.error.set(error?.error?.detail ?? `Could not ${categoryId ? 'update' : 'add'} item category.`);
-      },
-    });
-  }
-
-  editItemCategory(categoryId: string): void {
-    if (this.user()?.role !== 'admin' || this.itemCategorySaving()) return;
-    const category = this.categories().find(candidate => candidate.id === categoryId);
-    if (!category) return;
-    this.itemCategoryForm = { name: category.name };
-    this.editingItemCategoryId.set(category.id);
-    this.error.set('');
-    this.success.set('');
-  }
-
-  cancelItemCategoryEdit(): void {
-    if (!this.itemCategorySaving()) this.resetItemCategoryForm();
-  }
-
-  private resetItemCategoryForm(): void {
-    this.itemCategoryForm = { name: '' };
-    this.editingItemCategoryId.set(null);
-  }
-
   editItem(itemId: string): void {
     if (this.user()?.role !== 'admin' || this.itemSaving()) return;
     const item = this.items().find(candidate => candidate.id === itemId);
     if (!item) return;
     this.itemForm = {
       name: item.name,
-      category_id: item.category_id,
-      description: item.description ?? '',
-      base_uom: item.base_uom,
       default_rate: item.default_rate ?? '',
     };
     this.editingItemId.set(item.id);
@@ -901,9 +994,6 @@ export class App {
   private resetItemForm(): void {
     this.itemForm = {
       name: '',
-      category_id: this.categories().find(category => category.is_active)?.id ?? '',
-      description: '',
-      base_uom: 'PCS',
       default_rate: '',
     };
     this.editingItemId.set(null);
@@ -1679,11 +1769,6 @@ export class App {
         if (record) this.setMasterStatus(record, this.items, this.itemSaving, '/items', 'Program type', record.is_active);
         break;
       }
-      case 'category': {
-        const record = this.categories().find(entry => entry.id === id);
-        if (record) this.setMasterStatus(record, this.categories, this.itemCategorySaving, '/item-categories', 'Category', record.is_active);
-        break;
-      }
     }
   }
 
@@ -1694,9 +1779,7 @@ export class App {
     const name = 'legal_name' in record ? String(record.legal_name) : 'name' in record ? String(record.name) : record.id;
     const action = isActive ? 'Deactivate' : 'Reactivate';
     const impact = isActive
-      ? label === 'Category'
-        ? 'New items cannot use this category. Existing items remain available.'
-        : 'New transactions and payments will require reactivation. Existing records will be kept.'
+      ? 'New transactions and payments will require reactivation. Existing records will be kept.'
       : 'It will be available for new use again.';
     if (!window.confirm(`${action} ${label.toLowerCase()} "${name}"? ${impact}`)) return;
     saving.set(true);
@@ -1707,9 +1790,6 @@ export class App {
         records.update(entries => entries.map(entry => entry.id === updated.id ? updated : entry));
         if (path === '/parties' && isActive && this.selectedRatePartyId() === record.id) this.selectRateParty('');
         if (path === '/items' && isActive && this.selectedRateItemId() === record.id) this.selectRateItem('');
-        if (path === '/item-categories' && isActive && !this.editingItemId() && this.itemForm.category_id === record.id) {
-          this.itemForm.category_id = this.categories().find(category => category.is_active)?.id ?? '';
-        }
         saving.set(false);
         this.success.set(`${label} ${isActive ? 'deactivated' : 'reactivated'}: ${name}`);
       },
@@ -1749,15 +1829,6 @@ export class App {
           () => {
             if (this.editingItemId() === id) this.resetItemForm();
             if (this.selectedRateItemId() === id) this.selectRateItem('');
-          });
-        break;
-      }
-      case 'category': {
-        const record = this.categories().find(entry => entry.id === id);
-        if (record) this.deleteUnusedMaster(record, this.categories, this.itemCategorySaving, '/item-categories', 'Category', record.name,
-          () => {
-            if (this.editingItemCategoryId() === id) this.resetItemCategoryForm();
-            if (this.itemForm.category_id === id) this.itemForm.category_id = this.categories().find(category => category.is_active)?.id ?? '';
           });
         break;
       }
@@ -2063,7 +2134,7 @@ export class App {
       item_id: line?.item_id ?? null,
       receipt_date: receipt.receipt_date,
       lr_number: receipt.lr_number,
-      lr_date: receipt.lr_date ?? null,
+      lr_date: receipt.lr_date ?? '',
       saree_description: receipt.saree_description ?? '',
       challan_number: receipt.challan_number ?? '',
       challan_date: receipt.challan_date ?? '',

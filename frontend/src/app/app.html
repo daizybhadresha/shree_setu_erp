@@ -29,28 +29,35 @@
 
     <div class="workspace-layout">
       <aside class="navigation-sidebar">
-        <p class="sidebar-caption">WORKSPACE</p>
         <nav aria-label="Main navigation">
-          @for (item of navItems; track item.id) {
-            <button type="button" class="sidebar-link"
-              [class.sidebar-link--active]="activePage() === item.id"
-              [attr.aria-current]="activePage() === item.id ? 'page' : null"
-              (click)="selectPage(item.id)">
-              <svg class="sidebar-icon" viewBox="0 0 24 24" aria-hidden="true">
-                @if (item.id === 'home') { <path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/> }
-                @if (item.id === 'inward') { <path d="M4 5h16l2 11v3H2v-3L4 5Z"/><path d="M2 16h5l2 3h6l2-3h5"/> }
-                @if (item.id === 'outward') { <path d="M3 12h14M11 6l6 6-6 6"/><path d="M19 5h2v14h-2"/> }
-                @if (item.id === 'parties') { <circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5"/> }
-                @if (item.id === 'brokers') { <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/> }
-                @if (item.id === 'entities') { <path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3"/> }
-                @if (item.id === 'items') { <path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h8M8 17h4"/> }
-                @if (item.id === 'factories') { <path d="M3 21V8l6 3V8l6 3V4h6v17Z"/><path d="M7 16h2m3 0h2m3 0h2"/> }
-              </svg>
-              <span>{{ item.label }}</span>
-              @if (item.id === 'inward' && pendingChallans() > 0) {
-                <span class="sidebar-count">{{ pendingChallans() }}</span>
-              }
-            </button>
+          @for (section of navSections; track section.id) {
+            <section class="sidebar-section" [attr.aria-labelledby]="'nav-' + section.id">
+              <h2 class="sidebar-section-title" [id]="'nav-' + section.id">{{ section.label }}</h2>
+              <div class="sidebar-section-links">
+                @for (item of section.items; track item.id) {
+                  <button type="button" class="sidebar-link"
+                    [class.sidebar-link--active]="activePage() === item.id"
+                    [attr.aria-current]="activePage() === item.id ? 'page' : null"
+                    (click)="selectPage(item.id)">
+                    <svg class="sidebar-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      @if (item.id === 'home') { <path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-7h6v7"/> }
+                      @if (item.id === 'inventory') { <path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/> }
+                      @if (item.id === 'inward') { <path d="M4 5h16l2 11v3H2v-3L4 5Z"/><path d="M2 16h5l2 3h6l2-3h5"/> }
+                      @if (item.id === 'outward') { <path d="M3 12h14M11 6l6 6-6 6"/><path d="M19 5h2v14h-2"/> }
+                      @if (item.id === 'parties') { <circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5"/> }
+                      @if (item.id === 'brokers') { <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/> }
+                      @if (item.id === 'entities') { <path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-3h4v3"/> }
+                      @if (item.id === 'items') { <path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h8M8 17h4"/> }
+                      @if (item.id === 'factories') { <path d="M3 21V8l6 3V8l6 3V4h6v17Z"/><path d="M7 16h2m3 0h2m3 0h2"/> }
+                    </svg>
+                    <span>{{ item.label }}</span>
+                    @if (item.id === 'inward' && pendingChallans() > 0) {
+                      <span class="sidebar-count">{{ pendingChallans() }}</span>
+                    }
+                  </button>
+                }
+              </div>
+            </section>
           }
         </nav>
         <div class="sidebar-user">
@@ -88,6 +95,287 @@
               <div><small>Challan follow-up</small><strong>{{ pendingChallans() | number }}</strong><span>receipts without a challan number</span></div>
             </article>
           </section>
+        } @else if (activePage() === 'inventory') {
+          @if (selectedParcel(); as parcel) {
+            <section class="inventory-detail-page" aria-label="Parcel details">
+              <button type="button" class="inventory-back" (click)="closeParcelDetail()">
+                <span aria-hidden="true">←</span> Back to Program &amp; Inventory
+              </button>
+              <header class="inventory-detail-header">
+                <div>
+                  <p>PARCEL RECORD</p>
+                  <h1>{{ parcel.party_challan_number || 'Parcel' }}</h1>
+                  <span>{{ parcel.party_name }} · {{ parcel.factory_name }}</span>
+                </div>
+                <span class="inventory-readonly">Read only</span>
+              </header>
+
+              <section class="inventory-detail-section">
+                <div class="inventory-section-heading">
+                  <div><p>INWARD</p><h2>Inward Receipt Details</h2></div>
+                </div>
+                <dl class="inventory-definition-grid">
+                  <div><dt>Party Name</dt><dd>{{ parcel.party_name }}</dd></div>
+                  <div><dt>Factory</dt><dd>{{ parcel.factory_name }}</dd></div>
+                  <div><dt>LR Number</dt><dd>{{ parcel.lr_number }}</dd></div>
+                  <div><dt>Party Challan Number</dt><dd>{{ parcel.party_challan_number || '—' }}</dd></div>
+                  <div><dt>Party Challan Date</dt><dd>{{ parcel.party_challan_date ? (parcel.party_challan_date | date:'mediumDate') : '—' }}</dd></div>
+                  <div><dt>Bale Numbers</dt><dd>{{ parcel.bale_numbers.join(', ') || '—' }}</dd></div>
+                  <div><dt>Bale Count</dt><dd>{{ parcel.bale_count }}</dd></div>
+                  <div><dt>Saree Description</dt><dd>{{ parcel.saree_description || '—' }}</dd></div>
+                  <div><dt>Received Quantity</dt><dd>{{ parcel.received_quantity | number }} PCS</dd></div>
+                </dl>
+              </section>
+
+              <section class="inventory-detail-section">
+                <div class="inventory-section-heading">
+                  <div><p>ALLOCATION</p><h2>Program Allocation</h2></div>
+                  <span class="inventory-status" [attr.data-status]="parcel.program_status">{{ parcel.program_status }}</span>
+                </div>
+                <div class="inventory-allocation-summary">
+                  <div><small>Allocated</small><strong>{{ parcel.total_programmed | number }}</strong></div>
+                  <div><small>Unallocated</small><strong>{{ parcel.unallocated_quantity | number }}</strong></div>
+                  <div><small>Received</small><strong>{{ parcel.received_quantity | number }}</strong></div>
+                </div>
+                <div class="inventory-detail-table-wrap">
+                  <table class="inventory-detail-table">
+                    <thead><tr><th>Program Type</th><th>Allocated Quantity</th><th>Received Share</th></tr></thead>
+                    <tbody>
+                      @for (allocation of parcel.allocations; track allocation.program_type) {
+                        <tr>
+                          <td><strong>{{ allocation.program_type }}</strong></td>
+                          <td>{{ allocation.allocated_quantity | number }}</td>
+                          <td>{{ allocation.percentage | number:'1.0-2' }}%</td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="3" class="empty">No program allocation recorded.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="inventory-detail-section">
+                <div class="inventory-section-heading">
+                  <div><p>BILLING</p><h2>Invoice Details</h2></div>
+                  <span class="inventory-status" [attr.data-status]="parcel.invoice_status">{{ parcel.invoice_status }}</span>
+                </div>
+                <div class="inventory-detail-table-wrap">
+                  <table class="inventory-detail-table">
+                    <thead><tr><th>Invoice Number</th><th>Date</th><th>Program Type</th><th>Quantity</th><th>Amount</th><th>Status</th></tr></thead>
+                    <tbody>
+                      @for (invoice of parcel.invoices; track invoice.document_id + '-' + invoice.program_type) {
+                        <tr>
+                          <td><strong>{{ invoice.invoice_number }}</strong></td>
+                          <td>{{ invoice.invoice_date | date:'mediumDate' }}</td>
+                          <td>{{ invoice.program_type }}</td>
+                          <td>{{ invoice.quantity | number }}</td>
+                          <td>{{ invoice.amount | currency:'INR':'symbol':'1.2-2' }}</td>
+                          <td><span class="inventory-status" [attr.data-status]="invoice.status">{{ invoice.status }}</span></td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="6" class="empty">No invoices generated for this parcel.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="inventory-detail-section">
+                <div class="inventory-section-heading">
+                  <div><p>OUTWARD</p><h2>Delivery Challan / Outward Details</h2></div>
+                  <span class="inventory-status" [attr.data-status]="parcel.dc_status">{{ parcel.dc_status }}</span>
+                </div>
+                <div class="inventory-detail-table-wrap">
+                  <table class="inventory-detail-table">
+                    <thead><tr><th>DC Number</th><th>Date</th><th>Program Type</th><th>Dispatched Quantity</th><th>Accepted</th><th>Rejected</th><th>Status</th></tr></thead>
+                    <tbody>
+                      @for (challan of parcel.delivery_challans; track challan.document_id + '-' + challan.program_type) {
+                        <tr>
+                          <td><strong>{{ challan.dc_number }}</strong></td>
+                          <td>{{ challan.dc_date | date:'mediumDate' }}</td>
+                          <td>{{ challan.program_type }}</td>
+                          <td>{{ challan.dispatched_quantity | number }}</td>
+                          <td>{{ challan.accepted_quantity != null ? (challan.accepted_quantity | number) : '—' }}</td>
+                          <td>{{ challan.rejected_quantity != null ? (challan.rejected_quantity | number) : '—' }}</td>
+                          <td><span class="inventory-status" [attr.data-status]="challan.status">{{ challan.status }}</span></td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="7" class="empty">No delivery challans generated for this parcel.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="inventory-detail-section inventory-history-section">
+                <div class="inventory-section-heading">
+                  <div><p>TIMELINE</p><h2>Parcel History</h2></div>
+                </div>
+                <ol class="inventory-timeline">
+                  @for (event of parcel.history; track event.event_type + '-' + event.timestamp + '-' + $index) {
+                    <li [attr.data-type]="event.event_type">
+                      <span class="inventory-timeline-marker" aria-hidden="true"></span>
+                      <div>
+                        <div class="inventory-timeline-title">
+                          <strong>{{ event.title }}</strong>
+                          <time [attr.datetime]="event.timestamp">{{ event.timestamp | date:'medium' }}</time>
+                        </div>
+                        <p>{{ event.description }}</p>
+                        @if (event.quantity != null) { <small>{{ event.quantity | number }} PCS</small> }
+                      </div>
+                    </li>
+                  }
+                </ol>
+              </section>
+            </section>
+          } @else {
+            <section class="page-heading inventory-page-heading">
+              <div><p>STOCK CONTROL</p><h1>Program &amp; Inventory</h1><span class="intro-copy">Monitor received parcels, program allocation, billing and dispatch progress.</span></div>
+              <button type="button" class="secondary" (click)="exportInventory()" [disabled]="!inventoryFilteredRows().length">Export CSV</button>
+            </section>
+
+            @if (inventoryLoading() || inventoryDetailLoading()) {
+              <p class="muted inventory-loading">Loading inventory…</p>
+            } @else if (inventoryDashboard()) {
+              <section class="inventory-kpi-grid" aria-label="Program and inventory key metrics">
+                <article class="inventory-kpi-card">
+                  <small>Total Quantity Received</small>
+                  <strong>{{ inventoryMetrics().total_quantity_received | number }}</strong>
+                  <span>PCS from inward parcels</span>
+                </article>
+                <article class="inventory-kpi-card">
+                  <small>Total Quantity Programmed</small>
+                  <strong>{{ inventoryMetrics().total_quantity_programmed | number }}</strong>
+                  <span>PCS allocated to programs</span>
+                </article>
+                <article class="inventory-kpi-card">
+                  <small>Total Invoice Generated</small>
+                  <strong>{{ inventoryMetrics().total_invoice_generated | number }}</strong>
+                  <span>unique active invoices</span>
+                </article>
+                <article class="inventory-kpi-card">
+                  <small>Total DC Generated</small>
+                  <strong>{{ inventoryMetrics().total_dc_generated | number }}</strong>
+                  <span>unique active delivery challans</span>
+                </article>
+              </section>
+
+              <section class="inventory-program-summary">
+                <div class="inventory-section-heading">
+                  <div><p>PROGRAM MIX</p><h2>Program Summary</h2></div>
+                  <span>{{ inventoryMetrics().total_quantity_programmed | number }} PCS allocated</span>
+                </div>
+                <div class="inventory-program-grid">
+                  @for (program of inventoryDashboard()!.program_summary; track program.program_type) {
+                    <article>
+                      <div><strong>{{ program.program_type }}</strong><span>{{ program.percentage | number:'1.0-2' }}%</span></div>
+                      <div class="inventory-program-bar"><span [style.width.%]="program.percentage"></span></div>
+                      <small>{{ program.quantity | number }} PCS</small>
+                    </article>
+                  } @empty {
+                    <p class="empty">No program allocations recorded.</p>
+                  }
+                </div>
+              </section>
+
+              <section class="inventory-register">
+                <div class="inventory-register-heading">
+                  <div><p>PARCEL REGISTER</p><h2>All inward parcels</h2></div>
+                  <label class="inventory-global-search">
+                    <span class="visually-hidden">Search parcel register</span>
+                    <input type="search" [value]="inventorySearch()" (input)="updateInventorySearch($any($event.target).value)"
+                      placeholder="Search challan, party, LR, bale or program">
+                  </label>
+                  <button type="button" class="inventory-clear-filters"
+                    (click)="clearInventoryFilters()"
+                    [disabled]="!inventoryActiveFilterCount() && !inventorySearch()">Clear all filters</button>
+                </div>
+                <div class="inventory-register-meta">
+                  <span>{{ inventoryFilteredRows().length }} parcels</span>
+                  @if (inventoryActiveFilterCount()) {
+                    <small>{{ inventoryActiveFilterCount() }} filter values applied</small>
+                  }
+                </div>
+                <div class="inventory-table-wrap">
+                  <table class="inventory-register-table">
+                    <thead>
+                      <tr>
+                        @for (column of [
+                          { key: 'challan', label: 'Challan Number' },
+                          { key: 'party', label: 'Party' },
+                          { key: 'quantity', label: 'Quantity' },
+                          { key: 'program', label: 'Program' },
+                          { key: 'invoice', label: 'Invoice' },
+                          { key: 'dc', label: 'DC' }
+                        ]; track column.key) {
+                          <th>
+                            <button type="button" class="inventory-sort"
+                              (click)="sortInventory($any(column.key))"
+                              [attr.aria-label]="'Sort by ' + column.label">
+                              {{ column.label }}
+                              <span aria-hidden="true">{{ inventorySortKey() === column.key ? (inventorySortDirection() === 'asc' ? '↑' : '↓') : '↕' }}</span>
+                            </button>
+                            <details class="inventory-column-filter">
+                              <summary [attr.aria-label]="'Filter ' + column.label">Filter</summary>
+                              <div class="inventory-filter-popover">
+                                <input type="search" [value]="inventoryFilterQuery($any(column.key))"
+                                  (input)="updateInventoryFilterQuery($any(column.key), $any($event.target).value)"
+                                  [placeholder]="'Search ' + column.label">
+                                <div class="inventory-filter-options">
+                                  @for (option of inventoryFilterOptions($any(column.key)); track option) {
+                                    <label>
+                                      <input type="checkbox"
+                                        [checked]="isInventoryFilterSelected($any(column.key), option)"
+                                        (change)="toggleInventoryFilter($any(column.key), option)">
+                                      <span>{{ option }}</span>
+                                    </label>
+                                  }
+                                </div>
+                                <button type="button" (click)="clearInventoryFilter($any(column.key))">Clear {{ column.label }}</button>
+                              </div>
+                            </details>
+                          </th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (parcel of inventoryPagedRows(); track parcel.inward_receipt_id) {
+                        <tr tabindex="0" role="button"
+                          (click)="openParcelDetail(parcel.inward_receipt_id)"
+                          (keydown.enter)="openParcelDetail(parcel.inward_receipt_id)"
+                          (keydown.space)="openParcelDetail(parcel.inward_receipt_id)">
+                          <td><strong>{{ parcel.challan_number || 'Pending' }}</strong></td>
+                          <td>{{ parcel.party }}</td>
+                          <td>{{ parcel.quantity | number }}</td>
+                          <td><span class="inventory-status" [attr.data-status]="parcel.program_status">{{ parcel.program_status }}</span></td>
+                          <td><span class="inventory-status" [attr.data-status]="parcel.invoice_status">{{ parcel.invoice_status }}</span></td>
+                          <td><span class="inventory-status" [attr.data-status]="parcel.dc_status">{{ parcel.dc_status }}</span></td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="6" class="empty">No parcels match the current filters.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                <footer class="inventory-pagination">
+                  <span>Showing {{ inventoryResultStart() }}–{{ inventoryResultEnd() }} of {{ inventoryFilteredRows().length }}</span>
+                  <div>
+                    <label>Rows per page
+                      <select [ngModel]="inventoryPageSize()" (ngModelChange)="inventoryPageSize.set($event); inventoryPage.set(1)" name="inventoryPageSize">
+                        <option [ngValue]="10">10</option>
+                        <option [ngValue]="25">25</option>
+                        <option [ngValue]="50">50</option>
+                      </select>
+                    </label>
+                    <button type="button" (click)="setInventoryPage(inventoryPage() - 1)" [disabled]="inventoryPage() <= 1">Previous</button>
+                    <span>Page {{ inventoryPage() }} of {{ inventoryPageCount() }}</span>
+                    <button type="button" (click)="setInventoryPage(inventoryPage() + 1)" [disabled]="inventoryPage() >= inventoryPageCount()">Next</button>
+                  </div>
+                </footer>
+              </section>
+            }
+          }
         } @else if (activePage() === 'inward') {
           <section class="page-heading">
             <div><p>RECEIVING DESK</p><h1>Inward receipts</h1><span class="intro-copy">Browse all recorded inward entries.</span></div>
@@ -104,9 +392,6 @@
             <section class="outward-form-panel">
               <header><h2>New invoice &amp; delivery challan</h2><button type="button" class="close" (click)="cancelOutwardForm()" [disabled]="outwardSaving()">×</button></header>
               <div class="form-grid">
-                <label>Category
-                  <span class="readonly-category">Saree</span>
-                </label>
                 <label>Party *
                   <select [(ngModel)]="outwardForm.party_id" name="outwardParty"
                     (ngModelChange)="onOutwardPartyChange($event)">
@@ -191,7 +476,7 @@
                           <option [value]="rejectReturnItemId">Reject Return</option>
                         </select>
                       </label>
-                      <label>Quantity *<input type="number" min="1" step="1"
+                      <label>Quantity (PCS / Sarees) *<input type="number" min="1" step="1"
                         [max]="outwardLineAvailableQuantity(line)" [(ngModel)]="line.quantity" [name]="'outwardQty' + i"></label>
                       <label>Unit rate *<input type="number" min="0" step="0.01" [(ngModel)]="line.unit_rate"
                         [readonly]="line.item_id === rejectReturnItemId" [name]="'outwardRate' + i"></label>
@@ -328,25 +613,17 @@
                     }
                   </select>
                 </label>
-                <label class="rate-party-select">Category
-                  <select [ngModel]="selectedRateCategory()" (ngModelChange)="selectRateCategory($event)" name="rateCategory">
-                    <option value="">Select category</option>
-                    @for (category of itemCategories(); track category) {
-                      <option [value]="category">{{ category }}</option>
-                    }
-                  </select>
-                </label>
                 <label class="rate-party-select">Program Type
                   <select [ngModel]="selectedRateItemId()" (ngModelChange)="selectRateItem($event)" name="rateItem"
-                    [disabled]="!selectedRateCategory()">
+                    [disabled]="!selectedRatePartyId()">
                     <option value="">Select program type</option>
-                    @for (item of itemsForRateCategory(); track item.id) {
+                    @for (item of itemsForRate(); track item.id) {
                       <option [value]="item.id">{{ itemDisplayName(item) }}</option>
                     }
                   </select>
                 </label>
               </div>
-              @if (selectedRatePartyId() && selectedRateCategory() && selectedRateItemId()) {
+              @if (selectedRatePartyId() && selectedRateItemId()) {
                 <section class="rate-editor">
                   <div class="rate-editor-title">
                     <span>EDIT AGREED RATE</span>
@@ -377,21 +654,21 @@
               @if (!selectedRatePartyId()) {
                 <div class="party-rates-empty">
                   <strong>Select a party</strong>
-                  <span>Choose a party, category, and program type to set its agreed rate.</span>
+                  <span>Choose a party and program type to set its agreed rate.</span>
                 </div>
-              } @else if (!itemCategories().length) {
+              } @else if (!itemsForRate().length) {
                 <div class="party-rates-empty">
                   <strong>No program types yet</strong>
                   <span>Add them in the Program Types section before setting party rates.</span>
                 </div>
               }
-              @if (selectedRatePartyId() && selectedRateCategory()) {
+              @if (selectedRatePartyId()) {
                 <div class="rate-list-heading">
-                  <div><h3>Saved rates</h3><span>{{ selectedRateCategory() }} program types for this party</span></div>
-                  <span class="rate-item-count">{{ ratesForSelectedPartyAndCategory().length }} rates</span>
+                  <div><h3>Saved rates</h3><span>Program types for this party</span></div>
+                  <span class="rate-item-count">{{ ratesForSelectedParty().length }} rates</span>
                 </div>
                 <div class="party-rate-list">
-                  @for (rate of ratesForSelectedPartyAndCategory(); track rate.item_id) {
+                  @for (rate of ratesForSelectedParty(); track rate.item_id) {
                     <button type="button" class="saved-rate-row"
                       (click)="selectRateItem(rate.item_id)">
                       <span class="saved-rate-item">{{ itemName(rate.item_id) }}</span>
@@ -402,7 +679,7 @@
                       </span>
                     </button>
                   } @empty {
-                    <p class="party-rates-empty">No saved rates for this category yet.</p>
+                    <p class="party-rates-empty">No saved rates for this party yet.</p>
                   }
                 </div>
               }
@@ -412,65 +689,30 @@
         } @else if (activePage() === 'items') {
           <section class="page-heading factory-heading">
             <span class="factory-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h8M8 17h4"/></svg></span>
-            <div><h1>Program Types</h1><span class="intro-copy">Manage products and programs with their default rates, used on inward allocation, party rates and invoices.</span></div>
+            <div><h1>Program Types</h1><span class="intro-copy">Manage program names and optional default rates for inward allocation, party rates and invoices.</span></div>
           </section>
-          <div class="party-tabs" role="tablist" aria-label="Program type sections">
-            <button type="button" role="tab" [attr.aria-selected]="itemMasterTab() === 'items'"
-              [class.party-tab--active]="itemMasterTab() === 'items'" (click)="itemMasterTab.set('items')">
-              Program Types
-            </button>
-            <button type="button" role="tab" [attr.aria-selected]="itemMasterTab() === 'categories'"
-              [class.party-tab--active]="itemMasterTab() === 'categories'" (click)="itemMasterTab.set('categories')">
-              Categories
-            </button>
-          </div>
-          @if (itemMasterTab() === 'items') {
-            @if (!categories().length) {
-              <p class="party-rates-empty">Create a category in the Categories tab before adding program types.</p>
-            }
-            <app-master-data-panel
-              title="Program types"
-              [showSummary]="true"
-              [columns]="itemColumns"
-              [fields]="itemFields"
-              [entries]="itemPanelEntries()"
-              [model]="itemForm"
-              [saving]="itemSaving()"
-              [canEdit]="user()?.role === 'admin'"
-              [canManageStatus]="true"
-              [editing]="editingItemId() !== null"
-              [submitLabel]="editingItemId() ? 'Update program type' : 'Add program type'"
-              listLabel="Saved program types"
-              emptyLabel="No program types yet."
-              (save)="saveItem()"
-              (edit)="editItem($event.id)"
-              (toggleStatus)="toggleMasterStatus('item', $event.id)"
-              (deleteRecord)="deleteMaster('item', $event.id)"
-              (cancel)="cancelItemEdit()">
-            </app-master-data-panel>
-          } @else {
-            <app-master-data-panel
-              title="Item categories"
-              [showSummary]="true"
-              [columns]="categoryColumns"
-              caption="PRODUCT CATALOG"
-              [fields]="itemCategoryFields"
-              [entries]="itemCategoryPanelEntries()"
-              [model]="itemCategoryForm"
-              [saving]="itemCategorySaving()"
-              [canEdit]="user()?.role === 'admin'"
-              [canManageStatus]="true"
-              [editing]="editingItemCategoryId() !== null"
-              [submitLabel]="editingItemCategoryId() ? 'Update category' : 'Add category'"
-              listLabel="Available categories"
-              emptyLabel="No categories yet."
-              (save)="saveItemCategory()"
-              (edit)="editItemCategory($event.id)"
-              (toggleStatus)="toggleMasterStatus('category', $event.id)"
-              (deleteRecord)="deleteMaster('category', $event.id)"
-              (cancel)="cancelItemCategoryEdit()">
-            </app-master-data-panel>
-          }
+          <app-master-data-panel
+            title="Program types"
+            nameColumnLabel="Program Type Name"
+            searchPlaceholder="Search program type or rate"
+            [showSummary]="true"
+            [columns]="itemColumns"
+            [fields]="itemFields"
+            [entries]="itemPanelEntries()"
+            [model]="itemForm"
+            [saving]="itemSaving()"
+            [canEdit]="user()?.role === 'admin'"
+            [canManageStatus]="true"
+            [editing]="editingItemId() !== null"
+            [submitLabel]="editingItemId() ? 'Update program type' : 'Add program type'"
+            listLabel="Saved program types"
+            emptyLabel="No program types yet."
+            (save)="saveItem()"
+            (edit)="editItem($event.id)"
+            (toggleStatus)="toggleMasterStatus('item', $event.id)"
+            (deleteRecord)="deleteMaster('item', $event.id)"
+            (cancel)="cancelItemEdit()">
+          </app-master-data-panel>
         } @else if (activePage() === 'brokers') {
           <section class="page-heading factory-heading">
             <span class="factory-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>
@@ -633,7 +875,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Receipt</th><th>Category</th><th>Party</th><th>Date</th><th>LR</th><th>Bale number</th><th>Total quantity</th><th>Challan</th><th>Actions</th></tr>
+                <tr><th>Receipt</th><th>Category</th><th>Party</th><th>Date</th><th>LR</th><th>Bale number</th><th>Total quantity (PCS)</th><th>Challan</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 @for (receipt of activePage() === 'home' ? filteredReceipts().slice(0, 6) : filteredReceipts(); track receipt.id) {
@@ -772,7 +1014,7 @@
         <label>Saree Description
           <input [(ngModel)]="form.saree_description" name="sareeDescription" maxlength="500" placeholder="Optional">
         </label>
-        <label>Received Quantity *
+        <label>Received Quantity (PCS / Sarees) *
           <input type="number" min="1" step="1" inputmode="numeric" [(ngModel)]="form.total_item_quantity" name="receivedQuantity" required placeholder="Sarees">
         </label>
         <label>Receipt Date *
@@ -796,7 +1038,7 @@
 
       @if (form.program_allocation) {
         <table class="program-table">
-          <thead><tr><th>Program Type</th><th>Quantity</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Program Type</th><th>Quantity (PCS / Sarees)</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             @for (row of form.item_details; track row; let i = $index) {
               <tr>
@@ -808,7 +1050,7 @@
                     }
                   </select>
                 </td>
-                <td data-label="Quantity">
+                <td data-label="Quantity (PCS / Sarees)">
                   <input type="number" min="1" step="1" inputmode="numeric" [(ngModel)]="row.quantity"
                     [name]="'programQuantity' + i" [attr.aria-label]="'Quantity, row ' + (i + 1)">
                 </td>
@@ -824,9 +1066,9 @@
         }
         <button type="button" class="receipt-add-item" (click)="addProgramRow(form)">+ Add Program</button>
         <dl class="program-summary" aria-live="polite">
-          <div><dt>Received Quantity</dt><dd>{{ form.total_item_quantity || 0 }}</dd></div>
-          <div><dt>Programmed Quantity</dt><dd>{{ receiptItemTotal(form.item_details) }}</dd></div>
-          <div [class.program-summary--over]="unallocatedQuantity(form) < 0"><dt>Unallocated Quantity</dt><dd>{{ unallocatedQuantity(form) }}</dd></div>
+          <div><dt>Received Quantity</dt><dd>{{ form.total_item_quantity || 0 }} PCS</dd></div>
+          <div><dt>Programmed Quantity</dt><dd>{{ receiptItemTotal(form.item_details) }} PCS</dd></div>
+          <div [class.program-summary--over]="unallocatedQuantity(form) < 0"><dt>Unallocated Quantity</dt><dd>{{ unallocatedQuantity(form) }} PCS</dd></div>
         </dl>
         @if (unallocatedQuantity(form) < 0) {
           <p class="error-banner" role="alert">Programmed quantity cannot exceed received quantity.</p>
@@ -1015,7 +1257,7 @@
             </dl>
           </section>
           <table class="challan-table">
-            <thead><tr><th>Sr. No.</th><th>Item / Description</th><th>Party Challan No.</th><th>Quantity</th></tr></thead>
+            <thead><tr><th>Sr. No.</th><th>Item / Description</th><th>Party Challan No.</th><th>Quantity (PCS)</th></tr></thead>
             <tbody>
               @for (line of document.lines; track line.id; let i = $index) {
                 <tr>
@@ -1026,7 +1268,7 @@
                 </tr>
               }
               @for (_ of [1, 2, 3, 4]; track $index) { <tr class="challan-empty-row"><td colspan="4"></td></tr> }
-              <tr class="challan-total-row"><th colspan="3">Total Quantity</th><th>{{ outwardQuantityTotal(document) | number }}</th></tr>
+              <tr class="challan-total-row"><th colspan="3">Total Quantity (PCS)</th><th>{{ outwardQuantityTotal(document) | number }}</th></tr>
             </tbody>
           </table>
           @if (document.notes) { <p class="challan-notes"><strong>Notes:</strong> {{ document.notes }}</p> }

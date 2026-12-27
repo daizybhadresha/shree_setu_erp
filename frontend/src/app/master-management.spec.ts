@@ -3,25 +3,23 @@ import { By } from '@angular/platform-browser';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { App } from './app';
-import { ApiService, Broker, Item, ItemCategory, LegalEntity, Party, Receipt } from './api.service';
+import { ApiService, Broker, Item, LegalEntity, Party, Receipt } from './api.service';
 import { MasterDataPanelComponent } from './master-data-panel.component';
 
 describe('Master record management', () => {
   const party: Party = { id: 'party', name: 'Customer', phone: null, address: null, gst_number: null, is_active: true };
   const broker: Broker = { id: 'broker', name: 'Broker', phone: null, address: null, default_brokerage_rate: 2, is_active: true };
-  const category: ItemCategory = { id: 'category', name: 'Fabric', is_active: true };
   const item: Item = {
-    id: 'item', name: 'Saree', parent_item_id: null, category_id: 'category',
-    category: 'Fabric', description: null, base_uom: 'PCS', is_active: true,
+    id: 'item', name: 'Saree', parent_item_id: null, is_active: true,
   };
   const entity: LegalEntity = {
     id: 'entity', legal_name: 'Company', address: null, mobile_number: null, email: null,
     bank_account_holder: null, bank_name: null, bank_branch: null, bank_account_number: null,
     bank_ifsc: null, pan: 'ABCDE1234F', gstin: null, entity_type: 'COMPANY', status: 'ACTIVE',
   };
-  const records = new Map<string, Party | Broker | Item | ItemCategory | LegalEntity>([
+  const records = new Map<string, Party | Broker | Item | LegalEntity>([
     ['/parties/party', party], ['/brokers/broker', broker], ['/items/item', item],
-    ['/item-categories/category', category], ['/legal-entities/entity', entity],
+    ['/legal-entities/entity', entity],
   ]);
   const api = {
     get: vi.fn(() => of([])),
@@ -53,7 +51,6 @@ describe('Master record management', () => {
     app.brokers.set([broker]);
     app.legalEntities.set([entity]);
     app.items.set([item]);
-    app.categories.set([category]);
     return { fixture, app, root: fixture.nativeElement as HTMLElement };
   }
 
@@ -171,7 +168,7 @@ describe('Master record management', () => {
 
   it.each([
     { page: 'parties' as const, title: 'Parties', description: 'Manage party details' },
-    { page: 'items' as const, title: 'Program Types', description: 'Manage products' },
+    { page: 'items' as const, title: 'Program Types', description: 'Manage program names' },
     { page: 'brokers' as const, title: 'Brokers', description: 'Manage brokers' },
     { page: 'entities' as const, title: 'Legal entities', description: 'Manage legal identities' },
   ])('shows a compact icon heading for $title', ({ page, title, description }) => {
@@ -189,11 +186,9 @@ describe('Master record management', () => {
     { page: 'brokers' as const, name: 'Broker', path: '/brokers/broker' },
     { page: 'entities' as const, name: 'Company', path: '/legal-entities/entity' },
     { page: 'items' as const, name: 'Saree', path: '/items/item' },
-    { page: 'items' as const, name: 'Fabric', path: '/item-categories/category', category: true },
-  ])('lets admins manage $name and hides actions from non-admins', ({ page, name, path, category: isCategory }) => {
+  ])('lets admins manage $name and hides actions from non-admins', ({ page, name, path }) => {
     const { fixture, app, root } = prepare();
     app.activePage.set(page);
-    if (isCategory) app.itemMasterTab.set('categories');
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     fixture.detectChanges();
     expect(summaryCounts(root)).toEqual(['1', '1', '0']);
@@ -230,11 +225,10 @@ describe('Master record management', () => {
     confirm.mockRestore();
   });
 
-  it('shows separate item and category totals independent of table search', () => {
+  it('shows program type totals independent of table search', () => {
     const { fixture, app, root } = prepare();
     app.activePage.set('items');
     app.items.set([item, { ...item, id: 'inactive-item', is_active: false }]);
-    app.categories.set([category, { ...category, id: 'inactive-category', is_active: false }, { ...category, id: 'other' }]);
     fixture.detectChanges();
     expect(summaryCounts(root)).toEqual(['2', '1', '1']);
     const search = root.querySelector<HTMLInputElement>('input[name="masterDataSearch"]')!;
@@ -242,21 +236,6 @@ describe('Master record management', () => {
     search.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     expect(summaryCounts(root)).toEqual(['2', '1', '1']);
-    app.itemMasterTab.set('categories');
-    fixture.detectChanges();
-    expect(summaryCounts(root)).toEqual(['3', '2', '1']);
-  });
-
-  it('updates category names on existing item entries', () => {
-    const { app } = prepare();
-    app.selectedRateCategory.set('Fabric');
-    app.editItemCategory('category');
-    app.itemCategoryForm.name = 'Silk';
-    app.saveItemCategory();
-    expect(api.patch).toHaveBeenCalledWith('/item-categories/category', { name: 'Silk' });
-    expect(app.itemPanelEntries()[0].values?.['category']).toBe('Silk');
-    expect(app.selectedRateCategory()).toBe('Silk');
-    expect(app.editingItemCategoryId()).toBeNull();
   });
 
   it('keeps records and shows a useful error when deletion is blocked', () => {

@@ -54,16 +54,7 @@ export interface Item {
   id: string;
   parent_item_id: string | null;
   name: string;
-  category_id: string;
-  category: string;
-  description: string | null;
-  base_uom: string;
   default_rate?: number | null;
-  is_active: boolean;
-}
-export interface ItemCategory {
-  id: string;
-  name: string;
   is_active: boolean;
 }
 export interface LegalEntity {
@@ -208,6 +199,99 @@ export interface OutwardDocument {
   taxable_amount: number | null;
   notes: string | null;
   lines: OutwardDocumentLine[];
+}
+
+export type InventoryProgressStatus = 'Done' | 'Partial' | 'Pending';
+
+export interface InventoryMetrics {
+  total_quantity_received: number;
+  total_quantity_programmed: number;
+  total_invoice_generated: number;
+  total_dc_generated: number;
+}
+
+export interface ProgramSummary {
+  program_type: string;
+  quantity: number;
+  percentage: number;
+}
+
+export interface ParcelRegister {
+  inward_receipt_id: string;
+  challan_number: string | null;
+  party: string;
+  quantity: number;
+  program_status: 'Set' | 'Partial';
+  invoice_status: InventoryProgressStatus;
+  dc_status: InventoryProgressStatus;
+  search_text: string;
+  program_types: string[];
+  invoice_numbers: string[];
+  dc_numbers: string[];
+  bale_numbers: string[];
+}
+
+export interface InventoryDashboard {
+  metrics: InventoryMetrics;
+  program_summary: ProgramSummary[];
+  parcels: ParcelRegister[];
+}
+
+export interface ParcelProgramAllocation {
+  program_type: string;
+  allocated_quantity: number;
+  percentage: number;
+}
+
+export interface ParcelInvoice {
+  document_id: string;
+  invoice_number: string;
+  invoice_date: string;
+  program_type: string;
+  quantity: number;
+  amount: number;
+  status: InventoryProgressStatus;
+}
+
+export interface ParcelDeliveryChallan {
+  document_id: string;
+  dc_number: string;
+  dc_date: string;
+  program_type: string;
+  dispatched_quantity: number;
+  accepted_quantity: number | null;
+  rejected_quantity: number | null;
+  status: InventoryProgressStatus;
+}
+
+export interface ParcelHistoryEvent {
+  event_type: 'INWARD' | 'ALLOCATION' | 'INVOICE' | 'DISPATCH';
+  title: string;
+  description: string;
+  quantity: number | null;
+  timestamp: string;
+}
+
+export interface ParcelDetail {
+  inward_receipt_id: string;
+  party_name: string;
+  factory_name: string;
+  lr_number: string;
+  party_challan_number: string | null;
+  party_challan_date: string | null;
+  bale_numbers: string[];
+  bale_count: number;
+  saree_description: string | null;
+  received_quantity: number;
+  allocations: ParcelProgramAllocation[];
+  total_programmed: number;
+  unallocated_quantity: number;
+  program_status: 'Set' | 'Partial';
+  invoice_status: InventoryProgressStatus;
+  dc_status: InventoryProgressStatus;
+  invoices: ParcelInvoice[];
+  delivery_challans: ParcelDeliveryChallan[];
+  history: ParcelHistoryEvent[];
 }
 
 @Injectable({ providedIn: 'root' })

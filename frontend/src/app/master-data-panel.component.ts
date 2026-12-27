@@ -11,6 +11,8 @@ export interface MasterDataField {
   maxLength?: number;
   placeholder?: string;
   pattern?: string;
+  min?: number;
+  step?: number;
   optionalLabel?: string;
   options?: Array<{ value: string; label: string }>;
   countryCodeKey?: string;
@@ -232,7 +234,8 @@ export interface MasterDataColumn {
               } @else {
                 <input [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [(ngModel)]="model[field.key]"
                   [type]="field.type" [attr.maxlength]="field.maxLength ?? null" [required]="field.required ?? false"
-                  [placeholder]="field.placeholder ?? ''" [attr.pattern]="field.pattern ?? null">
+                  [placeholder]="field.placeholder ?? ''" [attr.pattern]="field.pattern ?? null"
+                  [attr.min]="field.min ?? null" [attr.step]="field.step ?? null">
               }
             }
             <footer>
