@@ -8,6 +8,9 @@ export const outwardRouter = Router();
 outwardRouter.use(requireAuth);
 
 const uuid = z.string().uuid();
+function routeParam(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
 const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(value + "T00:00:00.000Z");
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0,10) === value;
@@ -16,7 +19,7 @@ const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
 function org(user: AuthenticatedUser) { return user.organisationId; }
 function dateOut(value: Date | null | undefined) { return value ? value.toISOString().slice(0,10) : null; }
 function money(value: Prisma.Decimal | number | null | undefined) { return value == null ? null : Number(value); }
-function parseBody<T>(schema: z.ZodType<T>, value: unknown, res: Response): T | null {
+function parseBody<S extends z.ZodTypeAny>(schema: S, value: unknown, res: Response): z.output<S> | null {
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     res.status(422).json({ detail: parsed.error.issues.map(issue => ({
@@ -110,7 +113,7 @@ async function nextDocumentNumber(tx: Prisma.TransactionClient, organisationId:s
 // Broker ledger: company-paid brokerage affects the balance. Party-paid brokerage is
 // displayed as an informational entry only, matching V1 bookkeeping behaviour.
 outwardRouter.get("/brokers/:broker_id/ledger",async(req,res)=>{
-  const id=req.params.broker_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.broker_id);if(invalidId(id,res))return;
   const organisationId=org(req.user!);
   const broker=await prisma.broker.findFirst({where:{id,organisationId}});
   if(!broker){res.status(404).json({detail:"Broker not found"});return;}
@@ -153,7 +156,7 @@ const paymentSchema=z.object({
   notes:z.string().nullable().optional()
 });
 outwardRouter.post("/brokers/:broker_id/payments",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.broker_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.broker_id);if(invalidId(id,res))return;
   const body=parseBody(paymentSchema,req.body,res);if(!body)return;
   const organisationId=org(req.user!);
   const broker=await prisma.broker.findFirst({where:{id,organisationId}});
@@ -785,7 +788,7 @@ async function lockSourceLines(tx:Prisma.TransactionClient,organisationId:string
   return sourceIds;
 }
 outwardRouter.delete("/outward/:document_id",requireRoles("admin","inventory"),async(req,res)=>{
-  const id=req.params.document_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.document_id);if(invalidId(id,res))return;
   const organisationId=org(req.user!);
   const ids=await prisma.$transaction(async tx=>{
     const group=await loadAndLockDocumentGroup(tx,organisationId,id);
@@ -814,7 +817,7 @@ outwardRouter.delete("/outward/:document_id",requireRoles("admin","inventory"),a
 });
 
 outwardRouter.post("/outward/:document_id/restore",requireRoles("admin","inventory"),async(req,res)=>{
-  const id=req.params.document_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.document_id);if(invalidId(id,res))return;
   const organisationId=org(req.user!);
   const ids=await prisma.$transaction(async tx=>{
     const group=await loadAndLockDocumentGroup(tx,organisationId,id);
