@@ -18,7 +18,7 @@ const partySchema = z.object({
 });
 const brokerSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  phone: z.string().trim().max(40).nullable().optional().transform(v => v || null),
+  phone: phoneField,
   address: optionalText,
   default_brokerage_rate: z.coerce.number().min(0).max(100).default(2)
 });
