@@ -3,6 +3,8 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import { env } from "./config/env";
+import { authRouter } from "./routes/auth.routes";
+import { mastersRouter } from "./routes/masters.routes";
 
 export const app = express();
 
@@ -16,6 +18,11 @@ app.get("/health", (_req, res) => {
   res.status(200).json({ status: "ok", service: "shree-setu-api", version: "2.0.0" });
 });
 
+app.use("/api", authRouter);
+app.use("/api", mastersRouter);
+
+// Domains not yet migrated are deliberately explicit rather than silently
+// falling through to a misleading success response.
 app.use("/api", (_req, res) => {
   res.status(501).json({
     error: {
@@ -27,5 +34,5 @@ app.use("/api", (_req, res) => {
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const message = err instanceof Error ? err.message : "Unexpected server error";
-  res.status(500).json({ error: { code: "INTERNAL_ERROR", message } });
+  res.status(500).json({ detail: message });
 });
