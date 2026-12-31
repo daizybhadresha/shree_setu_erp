@@ -12,7 +12,7 @@ function routeParam(value: string | string[] | undefined): string {
 }
 
 const optionalText = z.string().trim().max(1000).nullable().optional().transform(v => v || null);
-const phoneField = z.string().trim().max(40).transform(v => v.replace(/[\\s().-]/g, "")).refine(v => !v || /^\\+[1-9]\\d{7,14}$/.test(v), "Phone number must include the country code, for example +91 9876543210").nullable().optional().transform(v => v || null);
+const phoneField = z.string().trim().max(40).transform(v => v.replace(/[\s().-]/g, "")).refine(v => !v || /^\+[1-9]\d{7,14}$/.test(v), "Phone number must include the country code, for example +91 9876543210").nullable().optional().transform(v => v || null);
 const statusSchema = z.object({ is_active: z.boolean() });
 const partySchema = z.object({
   name: z.string().trim().min(1).max(200),
