@@ -374,7 +374,7 @@ mastersRouter.get("/party-item-rates",async(req,res)=>{
   const rows=await prisma.partyItemRate.findMany({where:{organisationId:orgId(req.user!),...(partyId?{partyId}:{})},orderBy:[{partyId:"asc"},{itemId:"asc"}]});
   res.json(rows.map(partyRateOut));
 });
-mastersRouter.put("/parties/:party_id/item-rates/:item_id",async(req,res)=>{
+mastersRouter.put("/parties/:party_id/item-rates/:item_id",requireRoles("admin"),async(req,res)=>{
   const partyId=req.params.party_id,itemId=req.params.item_id;
   if(invalidId(partyId,res)||invalidId(itemId,res))return;
   const body=parseBody(rateSchema,req.body,res);if(!body)return;
