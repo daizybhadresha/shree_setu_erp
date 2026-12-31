@@ -24,7 +24,7 @@ CREATE TABLE inward_receipts (
   CONSTRAINT fk_receipts_factory FOREIGN KEY (organisation_id,factory_id) REFERENCES factories(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT fk_receipts_party FOREIGN KEY (organisation_id,party_id) REFERENCES parties(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT fk_receipts_user FOREIGN KEY (organisation_id,created_by) REFERENCES users(organisation_id,id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
 CREATE TABLE inward_receipt_lines (
   id CHAR(36) NOT NULL,
@@ -40,7 +40,7 @@ CREATE TABLE inward_receipt_lines (
   CONSTRAINT fk_receipt_lines_receipt FOREIGN KEY (organisation_id,receipt_id) REFERENCES inward_receipts(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT fk_receipt_lines_item FOREIGN KEY (organisation_id,item_id) REFERENCES items(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT ck_receipt_lines_quantity_positive CHECK (quantity_received > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
 CREATE TABLE inward_receipt_item_details (
   id CHAR(36) NOT NULL,
@@ -55,4 +55,4 @@ CREATE TABLE inward_receipt_item_details (
   CONSTRAINT fk_receipt_item_details_item FOREIGN KEY (organisation_id,item_id) REFERENCES items(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT fk_receipt_item_details_org FOREIGN KEY (organisation_id) REFERENCES organisations(id) ON DELETE RESTRICT,
   CONSTRAINT ck_receipt_item_details_quantity_positive CHECK (quantity > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
