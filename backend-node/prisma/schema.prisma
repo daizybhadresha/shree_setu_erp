@@ -7,11 +7,172 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Migration baseline. Domain models are added in parity-focused increments
-// after the V1 SQLAlchemy models and Alembic history have been mapped.
-model MigrationBaseline {
-  id        Int      @id @default(autoincrement())
-  createdAt DateTime @default(now()) @map("created_at")
+model Organisation {
+  id           String   @id @default(uuid()) @db.Char(36)
+  name         String   @db.VarChar(160)
+  slug         String   @unique @db.VarChar(80)
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  users        User[]
+  brokers      Broker[]
+  parties      Party[]
+  factories    Factory[]
+  categories   ItemCategory[]
+  items        Item[]
+  legalEntities LegalEntity[]
+  partyItemRates PartyItemRate[]
+  @@map("organisations")
+}
 
-  @@map("_migration_baseline")
+model User {
+  id             String   @id @default(uuid()) @db.Char(36)
+  organisationId String   @map("organisation_id") @db.Char(36)
+  email          String   @db.VarChar(254)
+  displayName    String   @map("display_name") @db.VarChar(160)
+  passwordHash   String   @map("password_hash") @db.VarChar(512)
+  role           String   @db.VarChar(20)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  @@unique([organisationId, email])
+  @@unique([organisationId, id])
+  @@index([organisationId])
+  @@map("users")
+}
+
+model Broker {
+  id                   String   @id @default(uuid()) @db.Char(36)
+  organisationId       String   @map("organisation_id") @db.Char(36)
+  name                 String   @db.VarChar(200)
+  phone                String?  @db.VarChar(40)
+  address              String?  @db.Text
+  defaultBrokerageRate Decimal  @default(2.00) @map("default_brokerage_rate") @db.Decimal(5, 2)
+  isActive             Boolean  @default(true) @map("is_active")
+  createdAt            DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  @@unique([organisationId, id])
+  @@unique([organisationId, name])
+  @@index([organisationId])
+  @@map("brokers")
+}
+
+model Party {
+  id             String   @id @default(uuid()) @db.Char(36)
+  organisationId String   @map("organisation_id") @db.Char(36)
+  name           String   @db.VarChar(200)
+  phone          String?  @db.VarChar(40)
+  email          String?  @db.VarChar(254)
+  address        String?  @db.Text
+  gstNumber      String?  @map("gst_number") @db.VarChar(15)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  itemRates PartyItemRate[]
+  @@unique([organisationId, id])
+  @@unique([organisationId, name])
+  @@index([organisationId])
+  @@map("parties")
+}
+
+model Factory {
+  id             String   @id @default(uuid()) @db.Char(36)
+  organisationId String   @map("organisation_id") @db.Char(36)
+  name           String   @db.VarChar(160)
+  address        String?  @db.Text
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  @@unique([organisationId, id])
+  @@unique([organisationId, name])
+  @@index([organisationId])
+  @@map("factories")
+}
+
+model ItemCategory {
+  id             String   @id @default(uuid()) @db.Char(36)
+  organisationId String   @map("organisation_id") @db.Char(36)
+  name           String   @db.VarChar(100)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  items Item[]
+  @@unique([organisationId, id])
+  @@unique([organisationId, name])
+  @@index([organisationId])
+  @@map("item_categories")
+}
+
+model Item {
+  id             String   @id @default(uuid()) @db.Char(36)
+  organisationId String   @map("organisation_id") @db.Char(36)
+  parentItemId   String?  @map("parent_item_id") @db.Char(36)
+  name           String   @db.VarChar(160)
+  categoryId     String   @map("category_id") @db.Char(36)
+  description    String?  @db.Text
+  baseUom        String   @default("PCS") @map("base_uom") @db.VarChar(20)
+  defaultRate    Decimal? @map("default_rate") @db.Decimal(14, 2)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  category ItemCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  parent Item? @relation("ItemParent", fields: [parentItemId], references: [id], onDelete: Restrict)
+  children Item[] @relation("ItemParent")
+  partyRates PartyItemRate[]
+  @@unique([organisationId, id])
+  @@unique([organisationId, name])
+  @@index([organisationId, categoryId])
+  @@index([organisationId, parentItemId])
+  @@map("items")
+}
+
+model LegalEntity {
+  id                String   @id @default(uuid()) @db.Char(36)
+  organisationId    String   @map("organisation_id") @db.Char(36)
+  legalName         String   @map("legal_name") @db.VarChar(200)
+  address           String?  @db.Text
+  mobileNumber      String?  @map("mobile_number") @db.VarChar(40)
+  email             String?  @db.VarChar(254)
+  bankAccountHolder String?  @map("bank_account_holder") @db.VarChar(200)
+  bankName          String?  @map("bank_name") @db.VarChar(160)
+  bankBranch        String?  @map("bank_branch") @db.VarChar(120)
+  bankAccountNumber String?  @map("bank_account_number") @db.VarChar(80)
+  bankIfsc          String?  @map("bank_ifsc") @db.VarChar(11)
+  pan               String   @db.VarChar(10)
+  gstin             String?  @db.VarChar(15)
+  entityType        String   @map("entity_type") @db.VarChar(80)
+  status            String   @default("ACTIVE") @db.VarChar(20)
+  createdAt         DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  @@unique([organisationId, id])
+  @@unique([organisationId, pan])
+  @@unique([organisationId, gstin])
+  @@index([organisationId])
+  @@map("legal_entities")
+}
+
+model PartyItemRate {
+  id             String   @id @default(uuid()) @db.Char(36)
+  organisationId String   @map("organisation_id") @db.Char(36)
+  partyId        String   @map("party_id") @db.Char(36)
+  itemId         String   @map("item_id") @db.Char(36)
+  agreedRate     Decimal  @map("agreed_rate") @db.Decimal(14, 2)
+  effectiveFrom  DateTime @map("effective_from") @db.Date
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  party Party @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  item Item @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  @@unique([organisationId, id])
+  @@unique([organisationId, partyId, itemId])
+  @@index([organisationId, partyId])
+  @@index([organisationId, itemId])
+  @@map("party_item_rates")
 }
