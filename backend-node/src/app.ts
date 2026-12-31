@@ -5,6 +5,7 @@ import morgan from "morgan";
 import { env } from "./config/env";
 import { authRouter } from "./routes/auth.routes";
 import { mastersRouter } from "./routes/masters.routes";
+import { receiptsRouter } from "./routes/receipts.routes";
 
 export const app = express();
 
@@ -20,6 +21,7 @@ app.get("/health", (_req, res) => {
 
 app.use("/api", authRouter);
 app.use("/api", mastersRouter);
+app.use("/api", receiptsRouter);
 
 // Domains not yet migrated are deliberately explicit rather than silently
 // falling through to a misleading success response.
