@@ -16,6 +16,18 @@ export interface User {
   is_active: boolean;
 }
 
+export interface StoredDocument {
+  id: string;
+  document_type: 'INVOICE' | 'DELIVERY_CHALLAN';
+  document_number: string;
+  document_date: string;
+  party_name: string;
+  source_deleted: boolean;
+  created_at: string;
+  size_bytes: number;
+  file_name: string;
+}
+
 export interface Party {
   id: string;
   name: string;
@@ -334,6 +346,18 @@ export class ApiService {
 
   get<T>(path: string): Observable<T> {
     return this.http.get<T>(`${this.baseUrl}${path}`, { headers: this.headers() });
+  }
+
+  getBlob(path: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}${path}`, {
+      headers: this.headers(),
+      responseType: 'blob',
+    });
+  }
+
+  postPdf(path: string, pdf: Blob): Observable<void> {
+    const headers = this.headers().set('Content-Type', 'application/pdf');
+    return this.http.post<void>(`${this.baseUrl}${path}`, pdf, { headers });
   }
 
   post<T>(path: string, body: unknown): Observable<T> {
