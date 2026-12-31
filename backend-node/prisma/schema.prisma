@@ -1,0 +1,17 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// Migration baseline. Domain models are added in parity-focused increments
+// after the V1 SQLAlchemy models and Alembic history have been mapped.
+model MigrationBaseline {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("_migration_baseline")
+}
