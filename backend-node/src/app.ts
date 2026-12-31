@@ -25,15 +25,9 @@ app.use("/api", mastersRouter);
 app.use("/api", receiptsRouter);
 app.use("/api", outwardRouter);
 
-// Domains not yet migrated are deliberately explicit rather than silently
-// falling through to a misleading success response.
+// Match FastAPI's normal 404 behaviour for unknown API paths.
 app.use("/api", (_req, res) => {
-  res.status(501).json({
-    error: {
-      code: "NOT_IMPLEMENTED",
-      message: "This V1 endpoint has not yet been migrated to the Node.js backend."
-    }
-  });
+  res.status(404).json({ detail: "Not Found" });
 });
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
