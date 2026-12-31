@@ -1624,3 +1624,201 @@ button:disabled { cursor: wait; opacity: .65; }
   .inventory-program-grid { grid-template-columns: 1fr; }
   .inventory-allocation-summary { grid-template-columns: 1fr; }
 }
+
+
+/* Shree Setu — Indian Contemporary master-data visual system */
+:root {
+  --color-primary: #C6533B;
+  --color-brand: #C6533B;
+  --color-soft-pink: #F3E4DC;
+  --color-warm-bg: #F7F4EF;
+  --color-graphite: #34312E;
+  --color-border: #E9E0D6;
+  --shree-ivory: #F7F4EF;
+  --shree-sand: #DED4C7;
+  --shree-ink: #34312E;
+  --shree-sage: #858777;
+}
+body { background: var(--shree-ivory); color: var(--shree-ink); }
+.topbar {
+  border-bottom-color: #E9E0D6;
+  background: rgb(250 247 242 / 96%);
+}
+.brand-mark {
+  width: 42px;
+  height: 42px;
+  border: 1px solid #EAD5C9;
+  border-radius: 13px;
+  background: #FBF1EA;
+  color: #C6533B;
+}
+.brand-mark svg { width: 34px; height: 34px; }
+.brand-copy strong { color: #39251F; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 20px; font-weight: 700; }
+.brand-copy small { color: #80675B; font-size: 9px; font-weight: 600; letter-spacing: .7px; }
+.navigation-sidebar { border-right-color: #E9E0D6; background: #FAF7F2; }
+.sidebar-link { color: #51463F; }
+.sidebar-link:hover { background: #F6ECE5; color: #A7432D; }
+.sidebar-link--active, .sidebar-link--active:hover {
+  border-color: #EFD8CC;
+  background: #F3E4DC;
+  color: #A7432D;
+  box-shadow: inset 3px 0 #C6533B;
+}
+.page-heading h1, .factory-heading h1 { color: #3B211B; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 32px; font-weight: 700; letter-spacing: -.35px; }
+.factory-heading-icon, .parties-heading .factory-heading-icon {
+  border-radius: 13px;
+  background: #F5E7DE;
+  color: #B84C32;
+}
+.master-data-panel { color: var(--shree-ink); }
+.master-data-toolbar {
+  align-items: center;
+  flex-wrap: wrap;
+  border-color: #E9E0D6;
+  border-radius: 12px;
+  background: #FBF9F6;
+  padding: 12px;
+}
+.master-data-search { flex: 1 1 280px; }
+.master-data-search input, .master-data-filter select {
+  border-color: #E5D9CE;
+  border-radius: 9px;
+  background: #FFFEFC;
+  color: #39322D;
+}
+.master-data-tool-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-color: #DCC9BB;
+  border-radius: 9px;
+  background: #FFFEFC;
+  color: #A7432D;
+  font-size: 12px;
+  font-weight: 650;
+}
+.master-data-tool-button:hover { border-color: #C6533B; background: #FBF2EC; }
+.master-data-add, .primary.master-data-add, .parties-add, .factory-add {
+  border-radius: 9px;
+  background: #C6533B;
+  color: #fff;
+  box-shadow: 0 2px 5px rgb(130 57 39 / 10%);
+}
+.master-data-add:hover, .parties-add:hover, .factory-add:hover { background: #A9432E; }
+.factory-summary, .parties-page .factory-summary article {
+  border-color: #E9E0D6;
+  border-radius: 12px;
+  background: #FFFEFC;
+}
+.factory-summary-icon { border-radius: 10px; }
+.master-data-table-wrap {
+  overflow: auto;
+  border-color: #E9E0D6;
+  border-radius: 12px;
+  background: #FFFEFC;
+  box-shadow: 0 3px 14px rgb(73 52 39 / 3%);
+}
+.master-data-table { min-width: 820px; }
+.master-data-table th {
+  border-bottom-color: #E9E0D6;
+  background: #F3EEE7;
+  color: #69584D;
+  font-size: 10px;
+  letter-spacing: .35px;
+}
+.master-data-table td { border-bottom-color: #EFE8E0; color: #51463F; }
+.master-data-table tbody tr { transition: background .14s ease; }
+.master-data-table tbody tr:hover { background: #FCF7F2; }
+.master-data-table tbody tr.master-row-selected { background: #FBF0E9; }
+.master-data-name-cell strong { color: #352A25; }
+.master-data-initial {
+  border: 1px solid #EBD9CE;
+  background: #F8EDE6;
+  color: #A7432D;
+}
+.master-data-status { background: #EEF1E9; color: #536A47; }
+.master-data-status i { background: #7E9870; }
+.master-data-status--inactive { background: #F0EEEB; color: #817A73; }
+.master-data-status--inactive i { background: #AAA39C; }
+.master-data-pagination {
+  border-color: #E9E0D6;
+  background: #FFFEFC;
+  color: #77695F;
+}
+.master-data-page, .master-data-page-arrow {
+  border-color: #E5D9CE;
+  border-radius: 8px;
+  color: #66554A;
+}
+.master-data-page--active { border-color: #C6533B; background: #C6533B; color: #fff; }
+.master-data-drawer { border-left-color: #E9E0D6; background: #FFFEFC; }
+.master-data-drawer > header { border-bottom-color: #E9E0D6; background: #FBF8F4; }
+.master-data-drawer h3 { color: #39251F; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 23px; }
+.master-data-drawer-form input, .master-data-drawer-form textarea, .master-data-drawer-form select {
+  border-color: #E5D9CE;
+  border-radius: 9px;
+  background: #fff;
+  color: #39322D;
+}
+.master-data-drawer-form input:focus, .master-data-drawer-form textarea:focus, .master-data-drawer-form select:focus {
+  border-color: #C6533B;
+  box-shadow: 0 0 0 3px rgb(198 83 59 / 11%);
+}
+.master-data-drawer-form footer { border-top-color: #E9E0D6; }
+.master-export-menu { position: relative; }
+.master-export-menu > summary { list-style: none; cursor: pointer; }
+.master-export-menu > summary::-webkit-details-marker { display: none; }
+.master-export-options {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 7px);
+  right: 0;
+  display: grid;
+  width: 210px;
+  overflow: hidden;
+  border: 1px solid #E9E0D6;
+  border-radius: 11px;
+  background: #FFFEFC;
+  padding: 5px;
+  box-shadow: 0 12px 30px rgb(56 39 29 / 13%);
+}
+.master-export-options button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 10px;
+  color: #40352F;
+  text-align: left;
+}
+.master-export-options button:hover { background: #F7F0E9; }
+.master-export-options button span { display: grid; gap: 2px; font-size: 12px; font-weight: 600; }
+.master-export-options button small { color: #88796E; font-size: 10px; font-weight: 400; }
+.export-file-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #E6DCD2;
+  border-radius: 7px;
+  background: #F5F1EB;
+  color: #75685E;
+  font-size: 9px;
+  font-weight: 800;
+}
+.export-file-icon--excel { border-color: #D6E4D3; background: #EDF4EA; color: #477A49; }
+.master-select-column { width: 38px; text-align: center !important; }
+.master-select-column input { width: 16px; height: 16px; accent-color: #C6533B; cursor: pointer; }
+.master-data-table td.master-select-column { padding-right: 4px; padding-left: 10px; }
+.master-data-table th.master-select-column { padding-right: 4px; padding-left: 10px; }
+@media (max-width: 760px) {
+  .master-data-toolbar { align-items: stretch; }
+  .master-data-search { flex-basis: 100%; }
+  .master-export-menu { flex: 1; }
+  .master-export-menu > summary { width: 100%; }
+  .master-export-options { right: auto; left: 0; }
+}
