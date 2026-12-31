@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { Client as PostgresClient } from "pg";
 import mysql from "mysql2/promise";
 
