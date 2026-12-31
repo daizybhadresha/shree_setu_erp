@@ -227,3 +227,96 @@ model InwardReceiptItemDetail {
   @@index([organisationId, receiptLineId])
   @@map("inward_receipt_item_details")
 }
+
+
+model OutwardDocument {
+  id                       String    @id @default(uuid()) @db.Char(36)
+  organisationId           String    @map("organisation_id") @db.Char(36)
+  entityId                 String    @map("entity_id") @db.Char(36)
+  partyId                  String    @map("party_id") @db.Char(36)
+  documentType             String    @map("document_type") @db.VarChar(30)
+  documentNumber           String    @map("document_number") @db.VarChar(50)
+  documentDate             DateTime  @map("document_date") @db.Date
+  dueDate                  DateTime? @map("due_date") @db.Date
+  entityName               String    @map("entity_name") @db.VarChar(200)
+  entityAddress            String?   @map("entity_address") @db.Text
+  entityMobileNumber       String?   @map("entity_mobile_number") @db.VarChar(40)
+  entityEmail              String?   @map("entity_email") @db.VarChar(254)
+  entityBankAccountHolder  String?   @map("entity_bank_account_holder") @db.VarChar(200)
+  entityBankName           String?   @map("entity_bank_name") @db.VarChar(160)
+  entityBankBranch         String?   @map("entity_bank_branch") @db.VarChar(120)
+  entityBankAccountNumber  String?   @map("entity_bank_account_number") @db.VarChar(80)
+  entityBankIfsc           String?   @map("entity_bank_ifsc") @db.VarChar(11)
+  entityPan                String    @map("entity_pan") @db.VarChar(10)
+  entityGstin              String?   @map("entity_gstin") @db.VarChar(15)
+  entityType               String    @map("entity_type") @db.VarChar(80)
+  deliveryChallanNumber    String?   @map("delivery_challan_number") @db.VarChar(50)
+  partyName                String    @map("party_name") @db.VarChar(200)
+  partyAddress             String?   @map("party_address") @db.Text
+  partyPhone               String?   @map("party_phone") @db.VarChar(40)
+  partyGstNumber           String?   @map("party_gst_number") @db.VarChar(15)
+  subtotal                 Decimal   @db.Decimal(14, 2)
+  taxTotal                 Decimal   @map("tax_total") @db.Decimal(14, 2)
+  grandTotal               Decimal   @map("grand_total") @db.Decimal(14, 2)
+  brokerId                 String?   @map("broker_id") @db.Char(36)
+  brokeragePayer           String?   @map("brokerage_payer") @db.VarChar(20)
+  brokerageRate            Decimal?  @map("brokerage_rate") @db.Decimal(5, 2)
+  brokerageAmount          Decimal   @default(0.00) @map("brokerage_amount") @db.Decimal(14, 2)
+  taxType                  String    @default("CGST_SGST") @map("tax_type") @db.VarChar(20)
+  taxableAmount            Decimal?  @map("taxable_amount") @db.Decimal(14, 2)
+  notes                    String?   @db.Text
+  createdBy                String    @map("created_by") @db.Char(36)
+  deletedAt                DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt                DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt                DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@unique([organisationId, id])
+  @@unique([organisationId, entityId, documentNumber])
+  @@index([organisationId, documentDate])
+  @@index([organisationId, brokerId])
+  @@index([organisationId, deletedAt])
+  @@map("outward_documents")
+}
+
+model OutwardDocumentLine {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  organisationId     String   @map("organisation_id") @db.Char(36)
+  documentId         String   @map("document_id") @db.Char(36)
+  itemId             String?  @map("item_id") @db.Char(36)
+  receiptLineId      String?  @map("receipt_line_id") @db.Char(36)
+  itemName           String   @map("item_name") @db.VarChar(160)
+  baleNumber         String?  @map("bale_number") @db.VarChar(100)
+  sourceChallanNumber String? @map("source_challan_number") @db.VarChar(100)
+  sourceChallanDate  DateTime? @map("source_challan_date") @db.Date
+  isRejectReturn     Boolean  @default(false) @map("is_reject_return")
+  quantity           BigInt
+  unitRate           Decimal  @map("unit_rate") @db.Decimal(14, 2)
+  taxRate            Decimal  @map("tax_rate") @db.Decimal(5, 2)
+  lineSubtotal       Decimal  @map("line_subtotal") @db.Decimal(14, 2)
+  taxAmount          Decimal  @map("tax_amount") @db.Decimal(14, 2)
+  lineTotal          Decimal  @map("line_total") @db.Decimal(14, 2)
+
+  @@unique([organisationId, id])
+  @@index([organisationId, documentId])
+  @@index([organisationId, receiptLineId])
+  @@map("outward_document_lines")
+}
+
+model BrokerLedgerEntry {
+  id                String   @id @default(uuid()) @db.Char(36)
+  organisationId    String   @map("organisation_id") @db.Char(36)
+  brokerId          String   @map("broker_id") @db.Char(36)
+  outwardDocumentId String?  @map("outward_document_id") @db.Char(36)
+  entryType         String   @map("entry_type") @db.VarChar(20)
+  entryDate         DateTime @map("entry_date") @db.Date
+  signedAmount      Decimal  @map("signed_amount") @db.Decimal(14, 2)
+  reference         String?  @db.VarChar(100)
+  notes             String?  @db.Text
+  createdBy         String   @map("created_by") @db.Char(36)
+  createdAt         DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@unique([organisationId, id])
+  @@index([organisationId, brokerId, entryDate])
+  @@map("broker_ledger_entries")
+}
