@@ -741,3 +741,175 @@ outwardRouter.post("/outward/paired",requireRoles("admin","inventory"),async(req
     throw error;
   }
 });
+
+
+type GroupResult = {documents:any[];lines:any[]};
+async function loadAndLockDocumentGroup(tx:Prisma.TransactionClient,organisationId:string,documentId:string):Promise<GroupResult>{
+  const document=await tx.outwardDocument.findFirst({where:{id:documentId,organisationId}});
+  if(!document)throw Object.assign(new Error("Outward document not found"),{httpStatus:404});
+  await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM legal_entities WHERE id = ${document.entityId} AND organisation_id = ${organisationId} FOR UPDATE`;
+  let partners:any[]=[];
+  if(document.documentType==="SUPPLIER_INVOICE"&&document.deliveryChallanNumber){
+    partners=await tx.outwardDocument.findMany({where:{
+      organisationId,entityId:document.entityId,documentType:"DELIVERY_CHALLAN",
+      documentNumber:document.deliveryChallanNumber
+    }});
+  }else if(document.documentType==="DELIVERY_CHALLAN"){
+    partners=await tx.outwardDocument.findMany({where:{
+      organisationId,entityId:document.entityId,documentType:"SUPPLIER_INVOICE",
+      deliveryChallanNumber:document.documentNumber
+    }});
+  }
+  if(partners.length>1||(document.documentType==="SUPPLIER_INVOICE"&&document.deliveryChallanNumber&&!partners.length)){
+    throw Object.assign(new Error("Linked outward documents could not be found uniquely"),{httpStatus:409});
+  }
+  const ids=[document.id,...partners.map(p=>p.id)];
+  await tx.$queryRawUnsafe("SELECT id FROM outward_documents WHERE organisation_id=? AND id IN ("+
+    ids.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",organisationId,...ids);
+  const locked=await tx.outwardDocument.findMany({where:{organisationId,id:{in:ids}}});
+  if(locked.some(p=>p.partyId!==document.partyId))
+    throw Object.assign(new Error("Linked outward documents have different parties"),{httpStatus:409});
+  const byId=new Map(locked.map(row=>[row.id,row]));
+  return {documents:ids.map(id=>byId.get(id)).filter(Boolean),lines:await tx.outwardDocumentLine.findMany({where:{organisationId,documentId:{in:ids}}})};
+}
+async function lockSourceLines(tx:Prisma.TransactionClient,organisationId:string,lines:any[]){
+  const sourceIds=[...new Set(lines.flatMap(line=>line.receiptLineId?[line.receiptLineId]:[]))];
+  if(sourceIds.length){
+    const found=await tx.$queryRawUnsafe<Array<{id:string}>>(
+      "SELECT id FROM inward_receipt_lines WHERE organisation_id=? AND id IN ("+
+      sourceIds.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",organisationId,...sourceIds
+    );
+    if(found.length!==sourceIds.length)
+      throw Object.assign(new Error("A source parcel no longer exists"),{httpStatus:409});
+  }
+  return sourceIds;
+}
+outwardRouter.delete("/outward/:document_id",requireRoles("admin","inventory"),async(req,res)=>{
+  const id=req.params.document_id;if(invalidId(id,res))return;
+  const organisationId=org(req.user!);
+  const ids=await prisma.$transaction(async tx=>{
+    const group=await loadAndLockDocumentGroup(tx,organisationId,id);
+    if(group.documents.some(document=>document.deletedAt!==null))
+      throw Object.assign(new Error("Document is already deleted or its linked document has a different status"),{httpStatus:409});
+    await lockSourceLines(tx,organisationId,group.lines);
+    const deletedAt=new Date();
+    await tx.outwardDocument.updateMany({where:{organisationId,id:{in:group.documents.map(d=>d.id)}},data:{deletedAt}});
+    for(const document of group.documents){
+      if(document.documentType==="SUPPLIER_INVOICE"&&document.brokerId&&document.brokeragePayer==="COMPANY"&&Number(document.brokerageAmount)>0){
+        await addLedgerEntry(tx,organisationId,document.brokerId,document.id,"REVERSAL",
+          new Date(deletedAt.toISOString().slice(0,10)+"T00:00:00.000Z"),
+          decimal(document.brokerageAmount).negated(),req.user!.id);
+      }
+    }
+    return group.documents.map(document=>document.id);
+  }).catch((error:any)=>{
+    if(error.httpStatus){res.status(error.httpStatus).json({detail:error.message});return null;}
+    throw error;
+  });
+  if(!ids)return;
+  const documents=await prisma.outwardDocument.findMany({where:{organisationId,id:{in:ids}}});
+  res.json(await outwardDocumentsOut(documents,organisationId));
+});
+
+outwardRouter.post("/outward/:document_id/restore",requireRoles("admin","inventory"),async(req,res)=>{
+  const id=req.params.document_id;if(invalidId(id,res))return;
+  const organisationId=org(req.user!);
+  const ids=await prisma.$transaction(async tx=>{
+    const group=await loadAndLockDocumentGroup(tx,organisationId,id);
+    if(group.documents.some(document=>document.deletedAt===null))
+      throw Object.assign(new Error("Document is not deleted or its linked document has a different status"),{httpStatus:409});
+    const sourceIds=await lockSourceLines(tx,organisationId,group.lines);
+    const entityIds=[...new Set(group.documents.map(d=>d.entityId))];
+    const partyIds=[...new Set(group.documents.map(d=>d.partyId))];
+    const brokerIds=[...new Set(group.documents.flatMap(d=>d.brokerId?[d.brokerId]:[]))];
+    const itemIds=[...new Set(group.lines.flatMap(line=>line.itemId?[line.itemId]:[]))];
+    const [inactiveEntity,inactiveParty,inactiveBroker,inactiveItem]=await Promise.all([
+      tx.legalEntity.findFirst({where:{organisationId,id:{in:entityIds},status:{not:"ACTIVE"}}}),
+      tx.party.findFirst({where:{organisationId,id:{in:partyIds},isActive:false}}),
+      brokerIds.length?tx.broker.findFirst({where:{organisationId,id:{in:brokerIds},isActive:false}}):Promise.resolve(null),
+      itemIds.length?tx.item.findFirst({where:{organisationId,id:{in:itemIds},isActive:false}}):Promise.resolve(null)
+    ]);
+    if(inactiveEntity||inactiveParty||inactiveBroker||inactiveItem)
+      throw Object.assign(new Error("Reactivate the document's party, legal entity, broker, and items before restoring it"),{httpStatus:409});
+    const unspecifiedBales=[...new Set(group.lines.flatMap(line=>line.receiptLineId&&!line.itemId?[line.receiptLineId]:[]))];
+    if(unspecifiedBales.length){
+      const inactiveBaleItem=await tx.$queryRawUnsafe<Array<{id:string}>>(
+        "SELECT i.id FROM items i WHERE i.organisation_id=? AND i.is_active=0 AND "+
+        "i.id IN (SELECT item_id FROM inward_receipt_lines WHERE organisation_id=? AND id IN ("+
+        unspecifiedBales.map(()=>"?").join(",")+") UNION SELECT item_id FROM inward_receipt_item_details WHERE organisation_id=? AND receipt_line_id IN ("+
+        unspecifiedBales.map(()=>"?").join(",")+")) LIMIT 1",
+        organisationId,organisationId,...unspecifiedBales,organisationId,...unspecifiedBales
+      );
+      if(inactiveBaleItem.length)
+        throw Object.assign(new Error("Reactivate the bale's items before restoring the document"),{httpStatus:409});
+    }
+
+    const sources=sourceIds.length?await tx.inwardReceiptLine.findMany({where:{organisationId,id:{in:sourceIds}}}):[];
+    const receipts=sources.length?await tx.inwardReceipt.findMany({where:{organisationId,id:{in:[...new Set(sources.map(s=>s.receiptId))]}}}):[];
+    const receiptById=new Map(receipts.map(receipt=>[receipt.id,receipt]));
+    const sourceById=new Map(sources.map(source=>[source.id,{source,receipt:receiptById.get(source.receiptId)}]));
+    if(sourceById.size!==sourceIds.length)
+      throw Object.assign(new Error("A source parcel no longer exists"),{httpStatus:409});
+    const documentById=new Map(group.documents.map(document=>[document.id,document]));
+    for(const line of group.lines){
+      if(!line.receiptLineId)continue;
+      const pair=sourceById.get(line.receiptLineId)!;
+      if(pair.receipt!.partyId!==documentById.get(line.documentId)!.partyId||
+        (line.baleNumber&&line.baleNumber!==pair.source.baleNumber)){
+        throw Object.assign(new Error("A source parcel's party or bale has changed"),{httpStatus:409});
+      }
+    }
+    const detailRows=sourceIds.length?await tx.inwardReceiptItemDetail.findMany({where:{organisationId,receiptLineId:{in:sourceIds}}}):[];
+    const limits=new Map<string,number>();
+    for(const detail of detailRows){
+      const key=detail.receiptLineId+"|"+detail.itemId;
+      limits.set(key,(limits.get(key)??0)+Number(detail.quantity));
+    }
+    const activeUsage=sourceIds.length?await tx.$queryRawUnsafe<Array<{receiptLineId:string;itemId:string|null;documentType:string;quantity:bigint}>>(
+      "SELECT ol.receipt_line_id AS receiptLineId,ol.item_id AS itemId,d.document_type AS documentType,SUM(ol.quantity) AS quantity "+
+      "FROM outward_document_lines ol INNER JOIN outward_documents d ON d.id=ol.document_id AND d.organisation_id=ol.organisation_id "+
+      "WHERE ol.organisation_id=? AND d.deleted_at IS NULL AND ol.receipt_line_id IN ("+
+      sourceIds.map(()=>"?").join(",")+") GROUP BY ol.receipt_line_id,ol.item_id,d.document_type",
+      organisationId,...sourceIds
+    ):[];
+
+    const totalUsed=new Map<string,number>(),itemUsed=new Map<string,number>();
+    for(const row of activeUsage){
+      const key=row.receiptLineId+"|"+row.documentType;
+      totalUsed.set(key,(totalUsed.get(key)??0)+Number(row.quantity));
+      if(row.itemId)itemUsed.set(row.receiptLineId+"|"+row.itemId+"|"+row.documentType,Number(row.quantity));
+    }
+    for(const line of group.lines){
+      if(!line.receiptLineId)continue;
+      const pair=sourceById.get(line.receiptLineId)!;
+      const document=documentById.get(line.documentId)!;
+      const total=Number(pair.receipt!.totalItemQuantity||pair.source.quantityReceived);
+      const key=line.receiptLineId+"|"+document.documentType;
+      totalUsed.set(key,(totalUsed.get(key)??0)+Number(line.quantity));
+      if(totalUsed.get(key)!>total)
+        throw Object.assign(new Error("Bale "+pair.source.baleNumber+" no longer has enough available quantity to restore"),{httpStatus:409});
+      if(line.itemId&&limits.size){
+        const itemKey=line.receiptLineId+"|"+line.itemId;
+        const available=limits.get(itemKey)??0;
+        const typeKey=line.receiptLineId+"|"+line.itemId+"|"+document.documentType;
+        itemUsed.set(typeKey,(itemUsed.get(typeKey)??0)+Number(line.quantity));
+        if(itemUsed.get(typeKey)!>available)
+          throw Object.assign(new Error("An item no longer has enough available quantity to restore"),{httpStatus:409});
+      }
+    }
+    await tx.outwardDocument.updateMany({where:{organisationId,id:{in:group.documents.map(d=>d.id)}},data:{deletedAt:null}});
+    for(const document of group.documents){
+      if(document.documentType==="SUPPLIER_INVOICE"&&document.brokerId&&document.brokeragePayer==="COMPANY"&&Number(document.brokerageAmount)>0){
+        await addLedgerEntry(tx,organisationId,document.brokerId,document.id,"ACCRUAL",
+          document.documentDate,decimal(document.brokerageAmount),req.user!.id);
+      }
+    }
+    return group.documents.map(document=>document.id);
+  }).catch((error:any)=>{
+    if(error.httpStatus){res.status(error.httpStatus).json({detail:error.message});return null;}
+    throw error;
+  });
+  if(!ids)return;
+  const documents=await prisma.outwardDocument.findMany({where:{organisationId,id:{in:ids}}});
+  res.json(await outwardDocumentsOut(documents,organisationId));
+});
