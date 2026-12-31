@@ -93,10 +93,17 @@ function dbConflict(error: unknown, res: Response, duplicateMessage: string) {
 
 async function hasReference(table: string, column: string, id: string): Promise<boolean> {
   // table and column names are fixed internal constants at call sites, never request data.
-  const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-    `SELECT id FROM ${table} WHERE ${column} = ? LIMIT 1`, id
-  );
-  return rows.length > 0;
+  try {
+    const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT id FROM ${table} WHERE ${column} = ? LIMIT 1`, id
+    );
+    return rows.length > 0;
+  } catch (error: any) {
+    // Later migration stages add receipt/outward/ledger tables. Until then,
+    // absence of those tables means there cannot yet be referencing rows.
+    if (error?.meta?.code === "1146" || error?.code === "ER_NO_SUCH_TABLE") return false;
+    throw error;
+  }
 }
 
 async function deleteOnlyWhenUnused(
