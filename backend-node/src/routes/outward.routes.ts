@@ -915,5 +915,7 @@ outwardRouter.post("/outward/:document_id/restore",requireRoles("admin","invento
   });
   if(!ids)return;
   const documents=await prisma.outwardDocument.findMany({where:{organisationId,id:{in:ids}}});
-  res.json(await outwardDocumentsOut(documents,organisationId));
+  const byId=new Map(documents.map(document=>[document.id,document] as const));
+  const ordered=ids.map(documentId=>byId.get(documentId)).filter(Boolean);
+  res.json(await outwardDocumentsOut(ordered,organisationId));
 });
