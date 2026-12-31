@@ -82,6 +82,7 @@ export interface MasterDataColumn {
         <details class="master-export-menu">
           <summary class="master-data-tool-button"><svg lucideDownload [size]="16" aria-hidden="true"></svg> Export <span aria-hidden="true">⌄</span></summary>
           <div class="master-export-options">
+            <p class="master-export-hint">{{ selectedIds.size ? selectedIds.size + ' selected records' : 'All filtered records' }}</p>
             <button type="button" (click)="exportData('xlsx')"><strong class="export-file-icon export-file-icon--excel">X</strong><span>Excel workbook<small>.xlsx</small></span></button>
             <button type="button" (click)="exportData('csv')"><strong class="export-file-icon">CSV</strong><span>CSV file<small>.csv</small></span></button>
           </div>
@@ -566,7 +567,8 @@ export class MasterDataPanelComponent implements OnChanges {
       }).join(',')).join('\\r\\n');
       this.downloadBlob(new Blob(['\\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), baseName + '.csv');
     } else {
-      this.downloadBlob(new Blob([this.createXlsx(headers, rows)], {
+      const workbook = this.createXlsx(headers, rows);
+      this.downloadBlob(new Blob([workbook.buffer as ArrayBuffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       }), baseName + '.xlsx');
     }
