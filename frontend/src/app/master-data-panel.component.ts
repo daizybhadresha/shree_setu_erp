@@ -41,8 +41,8 @@ export interface MasterDataColumn {
     <aside class="master-data-panel" [class.master-data-panel--reference]="referenceDesign" [attr.aria-label]="title + ' management'">
       @if (showSummary) {
         <section class="factory-summary" [attr.aria-label]="title + ' summary'">
-          <article><span class="factory-summary-icon" aria-hidden="true"><svg lucideUsersRound [size]="16"></svg></span><div><strong>{{ entries.length }}</strong><small>{{ referenceDesign ? 'Total Parties' : 'Total' }}</small></div></article>
-          <article><span class="factory-summary-icon factory-summary-icon--active" aria-hidden="true"><svg lucideCircleCheck [size]="16"></svg></span><div><strong>{{ activeEntryCount }}</strong><small>{{ referenceDesign ? 'Active Parties' : 'Active' }}</small></div></article>
+          <article><span class="factory-summary-icon" aria-hidden="true"><svg lucideUsersRound [size]="16"></svg></span><div><strong>{{ entries.length }}</strong><small>{{ title === 'Parties' ? 'Total Parties' : 'Total ' + title }}</small></div></article>
+          <article><span class="factory-summary-icon factory-summary-icon--active" aria-hidden="true"><svg lucideCircleCheck [size]="16"></svg></span><div><strong>{{ activeEntryCount }}</strong><small>{{ referenceDesign ? 'Active' : 'Active' }}</small></div></article>
           <article><span class="factory-summary-icon factory-summary-icon--inactive" aria-hidden="true"><svg lucideCircleMinus [size]="16"></svg></span><div><strong>{{ entries.length - activeEntryCount }}</strong><small>{{ referenceDesign ? 'Inactive Parties' : 'Inactive' }}</small></div></article>
         </section>
       }
