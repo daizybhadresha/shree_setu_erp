@@ -51,7 +51,7 @@ CREATE TABLE outward_documents (
   CONSTRAINT fk_outward_documents_broker FOREIGN KEY (organisation_id,broker_id) REFERENCES brokers(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT fk_outward_documents_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT,
   CONSTRAINT ck_outward_documents_type CHECK (document_type IN ('SUPPLIER_INVOICE','DELIVERY_CHALLAN'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
 CREATE TABLE outward_document_lines (
   id CHAR(36) NOT NULL,
@@ -78,7 +78,7 @@ CREATE TABLE outward_document_lines (
   CONSTRAINT fk_outward_lines_item FOREIGN KEY (organisation_id,item_id) REFERENCES items(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT fk_outward_lines_receipt_line FOREIGN KEY (organisation_id,receipt_line_id) REFERENCES inward_receipt_lines(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT ck_outward_document_lines_quantity_positive CHECK (quantity > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
 CREATE TABLE broker_ledger_entries (
   id CHAR(36) NOT NULL,
@@ -101,4 +101,4 @@ CREATE TABLE broker_ledger_entries (
   CONSTRAINT fk_broker_ledger_document FOREIGN KEY (organisation_id,outward_document_id) REFERENCES outward_documents(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT fk_broker_ledger_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT,
   CONSTRAINT ck_broker_ledger_entry_type CHECK (entry_type IN ('ACCRUAL','REVERSAL','PAYMENT','ADJUSTMENT'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
