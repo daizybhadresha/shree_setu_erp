@@ -117,7 +117,7 @@ outwardRouter.get("/brokers/:broker_id/ledger",async(req,res)=>{
   const entries=await prisma.brokerLedgerEntry.findMany({
     where:{organisationId,brokerId:id},orderBy:[{entryDate:"desc"},{createdAt:"desc"}]
   });
-  const balance=entries.reduce((sum,e)=>sum+Number(e.signedAmount),0);
+  const balance=entries.reduce((sum,e)=>sum.plus(e.signedAmount),decimal(0));
   const referencedIds=[...new Set(entries.flatMap(e=>e.outwardDocumentId?[e.outwardDocumentId]:[]))];
   const [documents,partyPaid]=await Promise.all([
     referencedIds.length?prisma.outwardDocument.findMany({where:{organisationId,id:{in:referencedIds}}}):Promise.resolve([]),
@@ -808,7 +808,9 @@ outwardRouter.delete("/outward/:document_id",requireRoles("admin","inventory"),a
   });
   if(!ids)return;
   const documents=await prisma.outwardDocument.findMany({where:{organisationId,id:{in:ids}}});
-  res.json(await outwardDocumentsOut(documents,organisationId));
+  const byId=new Map(documents.map(document=>[document.id,document] as const));
+  const ordered=ids.map(documentId=>byId.get(documentId)).filter(Boolean);
+  res.json(await outwardDocumentsOut(ordered,organisationId));
 });
 
 outwardRouter.post("/outward/:document_id/restore",requireRoles("admin","inventory"),async(req,res)=>{
