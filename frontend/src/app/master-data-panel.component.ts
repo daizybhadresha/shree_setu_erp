@@ -79,7 +79,13 @@ export interface MasterDataColumn {
         @if (referenceDesign && hasActiveFilters) {
           <button type="button" class="master-clear-filters" (click)="clearFilters()">Clear all filters</button>
         }
-        <button type="button" class="master-data-tool-button" (click)="exportCsv()"><svg lucideDownload [size]="16" aria-hidden="true"></svg> Export</button>
+        <details class="master-export-menu">
+          <summary class="master-data-tool-button"><svg lucideDownload [size]="16" aria-hidden="true"></svg> Export <span aria-hidden="true">⌄</span></summary>
+          <div class="master-export-options">
+            <button type="button" (click)="exportData('xlsx')"><strong class="export-file-icon export-file-icon--excel">X</strong><span>Excel workbook<small>.xlsx</small></span></button>
+            <button type="button" (click)="exportData('csv')"><strong class="export-file-icon">CSV</strong><span>CSV file<small>.csv</small></span></button>
+          </div>
+        </details>
         @if (canEdit && showAddButton) {
           <button type="button" class="primary master-data-add" (click)="openNewForm()">
             <svg lucidePlus [size]="16" aria-hidden="true"></svg>
@@ -126,6 +132,7 @@ export interface MasterDataColumn {
             <table class="master-data-table">
               <thead>
                 <tr>
+                  <th class="master-select-column"><input type="checkbox" aria-label="Select all filtered records" [checked]="allFilteredSelected" (change)="selectAllFiltered($any($event.target).checked)"></th>
                   <th [attr.aria-sort]="sortKey === 'name' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'"><button type="button" (click)="setSort('name')">{{ nameColumnLabel }} <span>{{ sortKey === 'name' ? (sortDirection === 'asc' ? '↑' : '↓') : '↕' }}</span></button>@if (referenceDesign) { <ng-container *ngTemplateOutlet="columnFilter; context: { $implicit: filterColumns[0] }"></ng-container> }</th>
                   @for (column of columns; track column.key) {
                     <th [attr.aria-sort]="column.sortable !== false ? (sortKey === column.key ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none') : null">
@@ -143,7 +150,8 @@ export interface MasterDataColumn {
               </thead>
               <tbody>
                 @for (entry of pagedEntries; track entry.id) {
-                  <tr>
+                  <tr [class.master-row-selected]="selectedIds.has(entry.id)">
+                    <td class="master-select-column"><input type="checkbox" [attr.aria-label]="'Select ' + entry.name" [checked]="selectedIds.has(entry.id)" (change)="toggleSelected(entry.id, $any($event.target).checked)"></td>
                     <td>
                       <div class="master-data-name-cell">
                         <span class="master-data-initial">{{ initials(entry.name) }}</span>
@@ -175,7 +183,7 @@ export interface MasterDataColumn {
                     </td>
                   </tr>
                 } @empty {
-                  <tr class="master-data-empty-row"><td class="master-data-empty" [attr.colspan]="columns.length + 3">{{ hasActiveFilters ? 'No records match your search or filters.' : emptyLabel }}</td></tr>
+                  <tr class="master-data-empty-row"><td class="master-data-empty" [attr.colspan]="columns.length + 4">{{ hasActiveFilters ? 'No records match your search or filters.' : emptyLabel }}</td></tr>
                 }
               </tbody>
             </table>
@@ -300,6 +308,25 @@ export class MasterDataPanelComponent implements OnChanges {
   sortDirection: 'asc' | 'desc' = 'asc';
   page = 1;
   pageSize = 10;
+  selectedIds = new Set<string>();
+
+  get allFilteredSelected(): boolean {
+    return this.filteredEntries.length > 0 && this.filteredEntries.every(entry => this.selectedIds.has(entry.id));
+  }
+
+  toggleSelected(id: string, selected: boolean): void {
+    const next = new Set(this.selectedIds);
+    if (selected) next.add(id); else next.delete(id);
+    this.selectedIds = next;
+  }
+
+  selectAllFiltered(selected: boolean): void {
+    const next = new Set(this.selectedIds);
+    for (const entry of this.filteredEntries) {
+      if (selected) next.add(entry.id); else next.delete(entry.id);
+    }
+    this.selectedIds = next;
+  }
 
   get activeEntryCount(): number {
     return this.entries.filter(entry => (entry.status ?? 'Active') === 'Active').length;
@@ -519,28 +546,107 @@ export class MasterDataPanelComponent implements OnChanges {
     }
   }
 
-  exportCsv(): void {
+  exportData(format: 'csv' | 'xlsx'): void {
     clearTimeout(this.searchTimer);
     this.appliedSearch = this.search;
-    const headers = ['Name', ...this.columns.map(column => column.label), ...(this.referenceDesign ? ['Status'] : [])];
-    const rows = this.filteredEntries.map(entry => [
+    const selected = this.filteredEntries.filter(entry => this.selectedIds.has(entry.id));
+    const records = selected.length ? selected : this.filteredEntries;
+    const headers = ['Name', ...this.columns.map(column => column.label), 'Status'];
+    const rows = records.map(entry => [
       entry.name,
       ...this.columns.map(column => entry.values?.[column.key] ?? ''),
-      ...(this.referenceDesign ? [entry.status ?? 'Active'] : []),
+      entry.status ?? 'Active',
     ]);
-    const csv = [headers, ...rows]
-      .map(row => row.map(value => {
+    const baseName = this.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (format === 'csv') {
+      const csv = [headers, ...rows].map(row => row.map(value => {
         const text = String(value ?? '');
-        const escaped = /^[\s]*[=+@\-]/.test(text) ? `'${text}` : text;
-        return `"${escaped.replaceAll('"', '""')}"`;
-      }).join(','))
-      .join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        const safe = /^[\\s]*[=+@\\-]/.test(text) ? "'" + text : text;
+        return '"' + safe.replaceAll('"', '""') + '"';
+      }).join(',')).join('\\r\\n');
+      this.downloadBlob(new Blob(['\\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), baseName + '.csv');
+    } else {
+      this.downloadBlob(new Blob([this.createXlsx(headers, rows)], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }), baseName + '.xlsx');
+    }
+  }
+
+  private downloadBlob(blob: Blob, filename: string): void {
+    const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${this.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`;
+    anchor.download = filename;
     anchor.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  private createXlsx(headers: unknown[], rows: unknown[][]): Uint8Array {
+    const xmlEscape = (value: unknown) => String(value ?? '').replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+    const columnName = (index: number) => {
+      let name = '';
+      for (let value = index + 1; value; value = Math.floor((value - 1) / 26)) {
+        name = String.fromCharCode(65 + ((value - 1) % 26)) + name;
+      }
+      return name;
+    };
+    const allRows = [headers, ...rows];
+    const sheetRows = allRows.map((row, rowIndex) =>
+      '<row r="' + (rowIndex + 1) + '">' + row.map((value, colIndex) => {
+        const ref = columnName(colIndex) + (rowIndex + 1);
+        const raw = String(value ?? '');
+        if (typeof value === 'number' && Number.isFinite(value)) return '<c r="' + ref + '"><v>' + value + '</v></c>';
+        return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEscape(raw) + '</t></is></c>';
+      }).join('') + '</row>',
+    ).join('');
+    const files: Array<{ name: string; data: Uint8Array }> = [
+      { name: '[Content_Types].xml', data: this.utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>') },
+      { name: '_rels/.rels', data: this.utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') },
+      { name: 'xl/workbook.xml', data: this.utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Master Data" sheetId="1" r:id="rId1"/></sheets></workbook>') },
+      { name: 'xl/_rels/workbook.xml.rels', data: this.utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>') },
+      { name: 'xl/worksheets/sheet1.xml', data: this.utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + sheetRows + '</sheetData></worksheet>') },
+    ];
+    return this.zipStore(files);
+  }
+
+  private utf8(value: string): Uint8Array {
+    return new TextEncoder().encode(value);
+  }
+
+  private zipStore(files: Array<{ name: string; data: Uint8Array }>): Uint8Array {
+    const encoder = new TextEncoder();
+    const localParts: Uint8Array[] = [];
+    const centralParts: Uint8Array[] = [];
+    let offset = 0;
+    const u16 = (value: number) => [value & 255, (value >>> 8) & 255];
+    const u32 = (value: number) => [...u16(value), ...u16(value >>> 16)];
+    const crc32 = (bytes: Uint8Array) => {
+      let crc = 0xffffffff;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    };
+    const join = (parts: Uint8Array[]) => {
+      const result = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+      let cursor = 0;
+      for (const part of parts) { result.set(part, cursor); cursor += part.length; }
+      return result;
+    };
+    for (const file of files) {
+      const name = encoder.encode(file.name);
+      const crc = crc32(file.data);
+      const local = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(crc), ...u32(file.data.length), ...u32(file.data.length), ...u16(name.length), ...u16(0)]);
+      localParts.push(local, name, file.data);
+      const central = new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u32(crc), ...u32(file.data.length), ...u32(file.data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]);
+      centralParts.push(central, name);
+      offset += local.length + name.length + file.data.length;
+    }
+    const centralDirectory = join(centralParts);
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(centralDirectory.length), ...u32(offset), ...u16(0)]);
+    return join([...localParts, centralDirectory, end]);
   }
 
   get isValid(): boolean {
