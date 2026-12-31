@@ -176,3 +176,54 @@ model PartyItemRate {
   @@index([organisationId, itemId])
   @@map("party_item_rates")
 }
+
+
+model InwardReceipt {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  organisationId     String   @map("organisation_id") @db.Char(36)
+  factoryId          String   @map("factory_id") @db.Char(36)
+  partyId            String?  @map("party_id") @db.Char(36)
+  receiptNumber      String   @map("receipt_number") @db.VarChar(40)
+  receiptDate        DateTime @map("receipt_date") @db.Date
+  lrNumber           String?  @map("lr_number") @db.VarChar(100)
+  lrDate             DateTime? @map("lr_date") @db.Date
+  sareeDescription   String?  @map("saree_description") @db.VarChar(500)
+  challanNumber      String?  @map("challan_number") @db.VarChar(100)
+  challanDate        DateTime? @map("challan_date") @db.Date
+  totalItemQuantity  BigInt?  @map("total_item_quantity")
+  notes              String?  @db.Text
+  createdBy          String   @map("created_by") @db.Char(36)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@unique([organisationId, id])
+  @@unique([organisationId, receiptNumber])
+  @@index([organisationId, receiptDate])
+  @@map("inward_receipts")
+}
+
+model InwardReceiptLine {
+  id               String @id @default(uuid()) @db.Char(36)
+  organisationId   String @map("organisation_id") @db.Char(36)
+  receiptId        String @map("receipt_id") @db.Char(36)
+  itemId           String? @map("item_id") @db.Char(36)
+  baleNumber       String @map("bale_number") @db.VarChar(100)
+  quantityReceived BigInt @map("quantity_received")
+
+  @@unique([organisationId, id])
+  @@index([organisationId, itemId])
+  @@index([organisationId, receiptId, baleNumber])
+  @@map("inward_receipt_lines")
+}
+
+model InwardReceiptItemDetail {
+  id             String @id @default(uuid()) @db.Char(36)
+  organisationId String @map("organisation_id") @db.Char(36)
+  receiptLineId  String @map("receipt_line_id") @db.Char(36)
+  itemId         String @map("item_id") @db.Char(36)
+  quantity       BigInt
+
+  @@unique([organisationId, id])
+  @@index([organisationId, receiptLineId])
+  @@map("inward_receipt_item_details")
+}
