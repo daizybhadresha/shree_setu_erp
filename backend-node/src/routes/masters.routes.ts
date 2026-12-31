@@ -174,26 +174,26 @@ mastersRouter.post("/parties", async (req, res) => {
   } catch (e) { if (!dbConflict(e,res,"Party name already exists")) throw e; }
 });
 mastersRouter.patch("/parties/:party_id", requireRoles("admin"), async (req, res) => {
-  if (invalidId(req.params.party_id,res)) return;
+  if (invalidId(routeParam(req.params.party_id),res)) return;
   const body = parseBody(partySchema, req.body, res); if (!body) return;
   try {
     const result = await prisma.party.updateMany({
-      where: { id:req.params.party_id, organisationId:orgId(req.user!) },
+      where: { id:routeParam(req.params.party_id), organisationId:orgId(req.user!) },
       data: { name:body.name, phone:body.phone, address:body.address, gstNumber:body.gst_number }
     });
     if (!result.count) { res.status(404).json({detail:"Party not found"}); return; }
-    res.json(partyOut(await prisma.party.findFirstOrThrow({where:{id:req.params.party_id, organisationId:orgId(req.user!)}})));
+    res.json(partyOut(await prisma.party.findFirstOrThrow({where:{id:routeParam(req.params.party_id), organisationId:orgId(req.user!)}})));
   } catch (e) { if (!dbConflict(e,res,"Party name already exists")) throw e; }
 });
 mastersRouter.patch("/parties/:party_id/status", requireRoles("admin"), async (req,res) => {
-  if (invalidId(req.params.party_id,res)) return;
+  if (invalidId(routeParam(req.params.party_id),res)) return;
   const body=parseBody(statusSchema,req.body,res); if(!body)return;
-  const result=await prisma.party.updateMany({where:{id:req.params.party_id,organisationId:orgId(req.user!)},data:{isActive:body.is_active}});
+  const result=await prisma.party.updateMany({where:{id:routeParam(req.params.party_id),organisationId:orgId(req.user!)},data:{isActive:body.is_active}});
   if(!result.count){res.status(404).json({detail:"Party not found"});return;}
-  res.json(partyOut(await prisma.party.findFirstOrThrow({where:{id:req.params.party_id,organisationId:orgId(req.user!)}})));
+  res.json(partyOut(await prisma.party.findFirstOrThrow({where:{id:routeParam(req.params.party_id),organisationId:orgId(req.user!)}})));
 });
 mastersRouter.delete("/parties/:party_id", requireRoles("admin"), async(req,res)=>{
-  const id=req.params.party_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.party_id);if(invalidId(id,res))return;
   if(!await prisma.party.findFirst({where:{id,organisationId:orgId(req.user!)}})){res.status(404).json({detail:"Party not found"});return;}
   if(!await deleteOnlyWhenUnused(res,id,[["inward_receipts","party_id"],["outward_documents","party_id"],["party_item_rates","party_id"]],"Party"))return;
   await prisma.party.delete({where:{id}});res.status(204).end();
@@ -212,7 +212,7 @@ mastersRouter.post("/brokers", async(req,res)=>{
   }catch(e){if(!dbConflict(e,res,"Broker name already exists"))throw e;}
 });
 mastersRouter.patch("/brokers/:broker_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.broker_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.broker_id);if(invalidId(id,res))return;
   const body=parseBody(brokerSchema,req.body,res);if(!body)return;
   try{
     const r=await prisma.broker.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name,phone:body.phone,address:body.address,defaultBrokerageRate:body.default_brokerage_rate}});
@@ -221,14 +221,14 @@ mastersRouter.patch("/brokers/:broker_id",requireRoles("admin"),async(req,res)=>
   }catch(e){if(!dbConflict(e,res,"Broker name already exists"))throw e;}
 });
 mastersRouter.patch("/brokers/:broker_id/status",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.broker_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.broker_id);if(invalidId(id,res))return;
   const body=parseBody(statusSchema,req.body,res);if(!body)return;
   const r=await prisma.broker.updateMany({where:{id,organisationId:orgId(req.user!)},data:{isActive:body.is_active}});
   if(!r.count){res.status(404).json({detail:"Broker not found"});return;}
   res.json(brokerOut(await prisma.broker.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
 });
 mastersRouter.delete("/brokers/:broker_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.broker_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.broker_id);if(invalidId(id,res))return;
   if(!await prisma.broker.findFirst({where:{id,organisationId:orgId(req.user!)}})){res.status(404).json({detail:"Broker not found"});return;}
   if(!await deleteOnlyWhenUnused(res,id,[["outward_documents","broker_id"],["broker_ledger_entries","broker_id"]],"Broker"))return;
   await prisma.broker.delete({where:{id}});res.status(204).end();
@@ -245,20 +245,20 @@ mastersRouter.post("/factories",async(req,res)=>{
   catch(e){if(!dbConflict(e,res,"Factory name already exists"))throw e;}
 });
 mastersRouter.patch("/factories/:factory_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.factory_id;if(invalidId(id,res))return;const body=parseBody(factorySchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.factory_id);if(invalidId(id,res))return;const body=parseBody(factorySchema,req.body,res);if(!body)return;
   try{const r=await prisma.factory.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name,address:body.address}});
     if(!r.count){res.status(404).json({detail:"Factory not found"});return;}
     res.json(factoryOut(await prisma.factory.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
   }catch(e){if(!dbConflict(e,res,"Factory name already exists"))throw e;}
 });
 mastersRouter.patch("/factories/:factory_id/status",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.factory_id;if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.factory_id);if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
   const r=await prisma.factory.updateMany({where:{id,organisationId:orgId(req.user!)},data:{isActive:body.is_active}});
   if(!r.count){res.status(404).json({detail:"Factory not found"});return;}
   res.json(factoryOut(await prisma.factory.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
 });
 mastersRouter.delete("/factories/:factory_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.factory_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.factory_id);if(invalidId(id,res))return;
   if(!await prisma.factory.findFirst({where:{id,organisationId:orgId(req.user!)}})){res.status(404).json({detail:"Factory not found"});return;}
   if(!await deleteOnlyWhenUnused(res,id,[["inward_receipts","factory_id"]],"Factory"))return;
   await prisma.factory.delete({where:{id}});res.status(204).end();
@@ -275,20 +275,20 @@ mastersRouter.post("/item-categories",requireRoles("admin"),async(req,res)=>{
   catch(e){if(!dbConflict(e,res,"Item category name already exists"))throw e;}
 });
 mastersRouter.patch("/item-categories/:category_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.category_id;if(invalidId(id,res))return;const body=parseBody(categorySchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.category_id);if(invalidId(id,res))return;const body=parseBody(categorySchema,req.body,res);if(!body)return;
   try{const r=await prisma.itemCategory.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name}});
     if(!r.count){res.status(404).json({detail:"Item category not found"});return;}
     res.json(categoryOut(await prisma.itemCategory.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
   }catch(e){if(!dbConflict(e,res,"Item category name already exists"))throw e;}
 });
 mastersRouter.patch("/item-categories/:category_id/status",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.category_id;if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.category_id);if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
   const r=await prisma.itemCategory.updateMany({where:{id,organisationId:orgId(req.user!)},data:{isActive:body.is_active}});
   if(!r.count){res.status(404).json({detail:"Item category not found"});return;}
   res.json(categoryOut(await prisma.itemCategory.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
 });
 mastersRouter.delete("/item-categories/:category_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.category_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.category_id);if(invalidId(id,res))return;
   if(!await prisma.itemCategory.findFirst({where:{id,organisationId:orgId(req.user!)}})){res.status(404).json({detail:"Item category not found"});return;}
   if(!await deleteOnlyWhenUnused(res,id,[["items","category_id"]],"Item category"))return;
   await prisma.itemCategory.delete({where:{id}});res.status(204).end();
@@ -308,7 +308,7 @@ mastersRouter.post("/items",requireRoles("admin"),async(req,res)=>{
   }catch(e){if(!dbConflict(e,res,"Item name already exists"))throw e;}
 });
 mastersRouter.patch("/items/:item_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.item_id;if(invalidId(id,res))return;const body=parseBody(itemSchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.item_id);if(invalidId(id,res))return;const body=parseBody(itemSchema,req.body,res);if(!body)return;
   const category=await prisma.itemCategory.findFirst({where:{id:body.category_id,organisationId:orgId(req.user!),isActive:true}});
   if(!category){res.status(422).json({detail:"Select an active item category"});return;}
   try{const r=await prisma.item.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name,categoryId:body.category_id,description:body.description,baseUom:body.base_uom,defaultRate:body.default_rate}});
@@ -317,13 +317,13 @@ mastersRouter.patch("/items/:item_id",requireRoles("admin"),async(req,res)=>{
   }catch(e){if(!dbConflict(e,res,"Item name already exists"))throw e;}
 });
 mastersRouter.patch("/items/:item_id/status",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.item_id;if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.item_id);if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
   const r=await prisma.item.updateMany({where:{id,organisationId:orgId(req.user!)},data:{isActive:body.is_active}});
   if(!r.count){res.status(404).json({detail:"Item not found"});return;}
   res.json(itemOut(await prisma.item.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)},include:{category:true}})));
 });
 mastersRouter.delete("/items/:item_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.item_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.item_id);if(invalidId(id,res))return;
   if(!await prisma.item.findFirst({where:{id,organisationId:orgId(req.user!)}})){res.status(404).json({detail:"Item not found"});return;}
   if(!await deleteOnlyWhenUnused(res,id,[["items","parent_item_id"],["inward_receipt_lines","item_id"],["inward_receipt_item_details","item_id"],["outward_document_lines","item_id"],["party_item_rates","item_id"]],"Item"))return;
   await prisma.item.delete({where:{id}});res.status(204).end();
@@ -344,7 +344,7 @@ mastersRouter.post("/legal-entities",requireRoles("admin"),async(req,res)=>{
   catch(e){if(!dbConflict(e,res,"PAN or GSTIN already exists for this organisation"))throw e;}
 });
 mastersRouter.patch("/legal-entities/:entity_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.entity_id;if(invalidId(id,res))return;const body=parseBody(legalEntitySchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.entity_id);if(invalidId(id,res))return;const body=parseBody(legalEntitySchema,req.body,res);if(!body)return;
   try{const r=await prisma.legalEntity.updateMany({where:{id,organisationId:orgId(req.user!)},data:{
     legalName:body.legal_name,address:body.address,mobileNumber:body.mobile_number,email:body.email,
     bankAccountHolder:body.bank_account_holder,bankName:body.bank_name,bankBranch:body.bank_branch,bankAccountNumber:body.bank_account_number,
@@ -355,13 +355,13 @@ mastersRouter.patch("/legal-entities/:entity_id",requireRoles("admin"),async(req
   }catch(e){if(!dbConflict(e,res,"PAN or GSTIN already exists for this organisation"))throw e;}
 });
 mastersRouter.patch("/legal-entities/:entity_id/status",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.entity_id;if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
+  const id=routeParam(req.params.entity_id);if(invalidId(id,res))return;const body=parseBody(statusSchema,req.body,res);if(!body)return;
   const r=await prisma.legalEntity.updateMany({where:{id,organisationId:orgId(req.user!)},data:{status:body.is_active?"ACTIVE":"INACTIVE"}});
   if(!r.count){res.status(404).json({detail:"Legal entity not found"});return;}
   res.json(legalEntityOut(await prisma.legalEntity.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
 });
 mastersRouter.delete("/legal-entities/:entity_id",requireRoles("admin"),async(req,res)=>{
-  const id=req.params.entity_id;if(invalidId(id,res))return;
+  const id=routeParam(req.params.entity_id);if(invalidId(id,res))return;
   if(!await prisma.legalEntity.findFirst({where:{id,organisationId:orgId(req.user!)}})){res.status(404).json({detail:"Legal entity not found"});return;}
   if(!await deleteOnlyWhenUnused(res,id,[["outward_documents","entity_id"]],"Legal entity"))return;
   await prisma.legalEntity.delete({where:{id}});res.status(204).end();
@@ -375,7 +375,7 @@ mastersRouter.get("/party-item-rates",async(req,res)=>{
   res.json(rows.map(partyRateOut));
 });
 mastersRouter.put("/parties/:party_id/item-rates/:item_id",requireRoles("admin"),async(req,res)=>{
-  const partyId=req.params.party_id,itemId=req.params.item_id;
+  const partyId=routeParam(req.params.party_id),itemId=routeParam(req.params.item_id);
   if(invalidId(partyId,res)||invalidId(itemId,res))return;
   const body=parseBody(rateSchema,req.body,res);if(!body)return;
   const [party,item]=await Promise.all([
