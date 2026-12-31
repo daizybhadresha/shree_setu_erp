@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "db:dev": "prisma migrate dev"
+    "db:dev": "prisma migrate dev",
+    "db:migrate-data": "tsx scripts/migrate-postgres-to-mysql.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
@@ -21,7 +22,9 @@
     "helmet": "^8.1.0",
     "morgan": "^1.10.0",
     "zod": "^3.25.0",
-    "argon2": "^0.41.1"
+    "argon2": "^0.41.1",
+    "mysql2": "^3.0.0",
+    "pg": "^8.0.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
@@ -30,6 +33,7 @@
     "@types/node": "^22.15.0",
     "prisma": "^6.19.0",
     "tsx": "^4.19.0",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "@types/pg": "^8.0.0"
   }
 }
