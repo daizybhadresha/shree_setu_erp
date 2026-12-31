@@ -7,6 +7,9 @@ import { requireAuth, requireRoles, type AuthenticatedUser } from "../middleware
 export const receiptsRouter = Router();
 receiptsRouter.use(requireAuth);
 const uuid = z.string().uuid();
+function routeParam(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
 const dateText = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const detailSchema = z.object({
   item_id: uuid,
@@ -47,7 +50,7 @@ const challanSchema = z.object({
 type ReceiptInput = z.infer<typeof receiptSchema>;
 type Tx = Prisma.TransactionClient;
 
-function parseBody<T>(schema: z.ZodType<T>, value: unknown, res: Response): T | null {
+function parseBody<S extends z.ZodTypeAny>(schema: S, value: unknown, res: Response): z.output<S> | null {
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     res.status(422).json({ detail: parsed.error.issues.map((issue) => ({
@@ -223,7 +226,7 @@ receiptsRouter.get("/receipts",async(req,res)=>{
 
 // PUT /receipts/:id — V1 only permits editing receipts that contain exactly one bale.
 receiptsRouter.put("/receipts/:receipt_id",requireRoles("admin","inventory"),async(req,res)=>{
-  const receiptId=req.params.receipt_id;
+  const receiptId=routeParam(req.params.receipt_id);
   if(!uuid.safeParse(receiptId).success){res.status(422).json({detail:"Invalid receipt identifier"});return;}
   const payload=parseBody(receiptSchema,req.body,res);if(!payload)return;
   const organisationId=org(req.user!);
@@ -330,7 +333,7 @@ receiptsRouter.put("/receipts/:receipt_id",requireRoles("admin","inventory"),asy
 
 // DELETE /receipts/:id
 receiptsRouter.delete("/receipts/:receipt_id",requireRoles("admin","inventory"),async(req,res)=>{
-  const id=req.params.receipt_id;if(!uuid.safeParse(id).success){res.status(422).json({detail:"Invalid receipt identifier"});return;}
+  const id=routeParam(req.params.receipt_id);if(!uuid.safeParse(id).success){res.status(422).json({detail:"Invalid receipt identifier"});return;}
   const organisationId=org(req.user!);
   await prisma.$transaction(async tx=>{
     const receipt=await tx.inwardReceipt.findFirst({where:{id,organisationId}});
@@ -355,7 +358,7 @@ receiptsRouter.delete("/receipts/:receipt_id",requireRoles("admin","inventory"),
 
 // PATCH /receipts/:id/challan
 receiptsRouter.patch("/receipts/:receipt_id/challan",async(req,res)=>{
-  const id=req.params.receipt_id;if(!uuid.safeParse(id).success){res.status(422).json({detail:"Invalid receipt identifier"});return;}
+  const id=routeParam(req.params.receipt_id);if(!uuid.safeParse(id).success){res.status(422).json({detail:"Invalid receipt identifier"});return;}
   const payload=parseBody(challanSchema,req.body,res);if(!payload)return;
   const organisationId=org(req.user!);
   const result=await prisma.inwardReceipt.updateMany({
