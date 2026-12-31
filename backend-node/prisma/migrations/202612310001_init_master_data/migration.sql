@@ -106,8 +106,8 @@ CREATE TABLE items (
   KEY ix_items_org_category (organisation_id,category_id),
   KEY ix_items_org_parent (organisation_id,parent_item_id),
   CONSTRAINT fk_items_org FOREIGN KEY (organisation_id) REFERENCES organisations(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_items_category FOREIGN KEY (category_id) REFERENCES item_categories(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_items_parent FOREIGN KEY (parent_item_id) REFERENCES items(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_items_category FOREIGN KEY (organisation_id,category_id) REFERENCES item_categories(organisation_id,id) ON DELETE RESTRICT,
+  CONSTRAINT fk_items_parent FOREIGN KEY (organisation_id,parent_item_id) REFERENCES items(organisation_id,id) ON DELETE RESTRICT,
   CONSTRAINT ck_items_default_rate_non_negative CHECK (default_rate IS NULL OR default_rate >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -153,6 +153,6 @@ CREATE TABLE party_item_rates (
   KEY ix_party_item_rates_org_party (organisation_id,party_id),
   KEY ix_party_item_rates_org_item (organisation_id,item_id),
   CONSTRAINT fk_party_item_rates_org FOREIGN KEY (organisation_id) REFERENCES organisations(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_party_item_rates_party FOREIGN KEY (party_id) REFERENCES parties(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_party_item_rates_item FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE RESTRICT
+  CONSTRAINT fk_party_item_rates_party FOREIGN KEY (organisation_id,party_id) REFERENCES parties(organisation_id,id) ON DELETE RESTRICT,
+  CONSTRAINT fk_party_item_rates_item FOREIGN KEY (organisation_id,item_id) REFERENCES items(organisation_id,id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
