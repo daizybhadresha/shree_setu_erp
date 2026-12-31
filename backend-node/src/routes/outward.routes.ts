@@ -444,7 +444,7 @@ outwardRouter.post("/outward",requireRoles("admin","inventory"),async(req,res)=>
             itemId:item.id,receiptLineId:source?.line.id??null,
             itemName:parent?parent.name+" - "+item.name:item.name,baleNumber:source?.line.baleNumber??null,
             sourceChallanNumber:source?.receipt.challanNumber??null,sourceChallanDate:source?.receipt.challanDate??null,
-            isRejectReturn:false,quantity:line.quantity,unitRate,taxRate,lineSubtotal,lineTax,lineTotal:lineSubtotal.plus(lineTax)
+            isRejectReturn:false,quantity:line.quantity,unitRate,taxRate,lineSubtotal,taxAmount:lineTax,lineTotal:lineSubtotal.plus(lineTax)
           });
         }
       }else{
@@ -534,6 +534,209 @@ outwardRouter.post("/outward",requireRoles("admin","inventory"),async(req,res)=>
     if(error.httpStatus){res.status(error.httpStatus).json({detail:error.message});return;}
     if(error instanceof Prisma.PrismaClientKnownRequestError&&["P2002","P2003","P2014"].includes(error.code)){
       res.status(409).json({detail:"Could not save outward document"});return;
+    }
+    throw error;
+  }
+});
+
+
+const pairedLineSchema=z.object({
+  item_id:uuid.nullable().optional(),receipt_line_id:uuid,
+  quantity:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  unit_rate:z.coerce.number().min(0).max(999999999999.99).default(0),
+  tax_rate:z.coerce.number().min(0).max(100).default(0),
+  is_reject_return:z.boolean().default(false)
+}).superRefine((line,ctx)=>{
+  if(line.is_reject_return){
+    if(line.item_id!=null||line.unit_rate!==0||line.tax_rate!==0)
+      ctx.addIssue({code:z.ZodIssueCode.custom,path:[],message:"Reject returns must not have an item, rate, or tax"});
+  }else if(!line.item_id){
+    ctx.addIssue({code:z.ZodIssueCode.custom,path:["item_id"],message:"Select an item for each non-reject line"});
+  }
+});
+const pairedCreateSchema=z.object({
+  entity_id:uuid,party_id:uuid,document_date:dateText,
+  tax_type:z.enum(["NONE","CGST_SGST","IGST"]).default("CGST_SGST"),
+  add_brokerage:z.boolean().default(false),broker_id:uuid.nullable().optional(),
+  brokerage_payer:z.enum(["PARTY","COMPANY"]).nullable().optional(),
+  brokerage_rate:z.coerce.number().min(0).max(100).nullable().optional(),
+  notes:z.string().nullable().optional(),lines:z.array(pairedLineSchema).min(1)
+}).superRefine((payload,ctx)=>{
+  if(!payload.lines.some(line=>!line.is_reject_return))
+    ctx.addIssue({code:z.ZodIssueCode.custom,path:["lines"],message:"At least one invoice item is required"});
+});
+
+outwardRouter.post("/outward/paired",requireRoles("admin","inventory"),async(req,res)=>{
+  const payload=parseBody(pairedCreateSchema,req.body,res);if(!payload)return;
+  const organisationId=org(req.user!);
+  try{
+    const ids=await prisma.$transaction(async tx=>{
+      const entity=await lockEntity(tx,payload.entity_id,organisationId);
+      if(!entity)throw Object.assign(new Error("An active legal entity is required"),{httpStatus:422});
+      const party=await tx.party.findFirst({where:{id:payload.party_id,organisationId,isActive:true}});
+      if(!party)throw Object.assign(new Error("Party is invalid"),{httpStatus:422});
+      const brokerage=await resolveBrokerage(tx,organisationId,payload.add_brokerage,payload.broker_id,payload.brokerage_payer,payload.brokerage_rate);
+
+      const sourceIds=[...new Set(payload.lines.map(line=>line.receipt_line_id))];
+      await tx.$queryRawUnsafe("SELECT id FROM inward_receipt_lines WHERE organisation_id=? AND id IN ("+
+        sourceIds.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",organisationId,...sourceIds);
+      const sources=await tx.inwardReceiptLine.findMany({where:{organisationId,id:{in:sourceIds}}});
+      const receipts=await tx.inwardReceipt.findMany({where:{organisationId,id:{in:[...new Set(sources.map(s=>s.receiptId))]}}});
+      const receiptById=new Map(receipts.map(receipt=>[receipt.id,receipt]));
+      const sourceById=new Map(sources.map(line=>[line.id,{line,receipt:receiptById.get(line.receiptId)}]));
+      if(sourceById.size!==sourceIds.length||[...sourceById.values()].some(source=>!source.receipt))
+        throw Object.assign(new Error("One or more selected bales are invalid"),{httpStatus:422});
+      if([...sourceById.values()].some(source=>source.receipt!.partyId!==party.id))
+        throw Object.assign(new Error("Selected bales must belong to the selected party"),{httpStatus:422});
+
+      const rejectBaleIds=[...new Set(payload.lines.filter(line=>line.is_reject_return).map(line=>line.receipt_line_id))];
+      if(rejectBaleIds.length){
+        const inactive=await tx.$queryRawUnsafe<Array<{id:string}>>(
+          "SELECT i.id FROM items i WHERE i.organisation_id=? AND i.is_active=0 AND ("+
+          "i.id IN (SELECT item_id FROM inward_receipt_lines WHERE organisation_id=? AND id IN ("+rejectBaleIds.map(()=>"?").join(",")+")) OR "+
+          "i.id IN (SELECT item_id FROM inward_receipt_item_details WHERE organisation_id=? AND receipt_line_id IN ("+rejectBaleIds.map(()=>"?").join(",")+"))) LIMIT 1",
+          organisationId,organisationId,...rejectBaleIds,organisationId,...rejectBaleIds
+        );
+        if(inactive.length)throw Object.assign(new Error("Reactivate the bale's items before returning them"),{httpStatus:422});
+      }
+
+      const itemIds=[...new Set(payload.lines.filter(line=>!line.is_reject_return&&line.item_id).map(line=>line.item_id!))];
+      const items=itemIds.length?await tx.item.findMany({where:{organisationId,id:{in:itemIds},isActive:true}}):[];
+      const itemById=new Map(items.map(item=>[item.id,item]));
+      if(itemById.size!==itemIds.length)throw Object.assign(new Error("One or more selected items are invalid"),{httpStatus:422});
+      if(items.some(item=>item.baseUom.toUpperCase()!=="PCS"))
+        throw Object.assign(new Error("Outward saree items must use the PCS unit"),{httpStatus:422});
+      const parentIds=[...new Set(items.flatMap(item=>item.parentItemId?[item.parentItemId]:[]))];
+      const parents=parentIds.length?await tx.item.findMany({where:{organisationId,id:{in:parentIds}}}):[];
+      const parentById=new Map(parents.map(item=>[item.id,item]));
+      const detailRows=await tx.inwardReceiptItemDetail.findMany({where:{organisationId,receiptLineId:{in:sourceIds}}});
+      const detailsByLine=new Map<string,Map<string,number>>();
+      for(const detail of detailRows){
+        const map=detailsByLine.get(detail.receiptLineId)??new Map<string,number>();
+        map.set(detail.itemId,(map.get(detail.itemId)??0)+Number(detail.quantity));
+        detailsByLine.set(detail.receiptLineId,map);
+      }
+
+      const usageRows=await tx.$queryRawUnsafe<Array<{receiptLineId:string;itemId:string|null;documentType:string;quantity:bigint}>>(
+        "SELECT ol.receipt_line_id AS receiptLineId,ol.item_id AS itemId,d.document_type AS documentType,SUM(ol.quantity) AS quantity "+
+        "FROM outward_document_lines ol INNER JOIN outward_documents d ON d.id=ol.document_id AND d.organisation_id=ol.organisation_id "+
+        "WHERE ol.organisation_id=? AND d.deleted_at IS NULL AND ol.receipt_line_id IN ("+sourceIds.map(()=>"?").join(",")+") "+
+        "GROUP BY ol.receipt_line_id,ol.item_id,d.document_type",
+        organisationId,...sourceIds
+      );
+      const usedLine=new Map<string,number>(),usedItem=new Map<string,number>();
+      for(const row of usageRows){
+        usedLine.set(row.receiptLineId+"|"+row.documentType,(usedLine.get(row.receiptLineId+"|"+row.documentType)??0)+Number(row.quantity));
+        if(row.itemId)usedItem.set(row.receiptLineId+"|"+row.itemId+"|"+row.documentType,Number(row.quantity));
+      }
+      const requestedLine=new Map<string,number>(),requestedItem=new Map<string,number>();
+      for(const line of payload.lines){
+        requestedLine.set(line.receipt_line_id,(requestedLine.get(line.receipt_line_id)??0)+line.quantity);
+        if(!line.is_reject_return&&line.item_id){
+          const key=line.receipt_line_id+"|"+line.item_id;
+          requestedItem.set(key,(requestedItem.get(key)??0)+line.quantity);
+          const allocated=detailsByLine.get(line.receipt_line_id);
+          if(allocated&&allocated.size&&!allocated.has(line.item_id))
+            throw Object.assign(new Error("Selected item is not listed in the selected bale"),{httpStatus:422});
+        }
+      }
+      for(const [sourceId,requested] of requestedLine){
+        const source=sourceById.get(sourceId)!;
+        const received=Number(source.receipt!.totalItemQuantity||source.line.quantityReceived);
+        const invoiceAvailable=received-(usedLine.get(sourceId+"|SUPPLIER_INVOICE")??0);
+        const deliveryAvailable=received-(usedLine.get(sourceId+"|DELIVERY_CHALLAN")??0);
+        if(requested>invoiceAvailable)
+          throw Object.assign(new Error("Bale "+source.line.baleNumber+" has only "+Math.max(0,invoiceAvailable)+" pieces available to invoice"),{httpStatus:422});
+        if(requested>deliveryAvailable)
+          throw Object.assign(new Error("Bale "+source.line.baleNumber+" has only "+Math.max(0,deliveryAvailable)+" pieces available to dispatch"),{httpStatus:422});
+      }
+      for(const [key,requested] of requestedItem){
+        const [sourceId,itemId]=key.split("|");
+        const allocated=detailsByLine.get(sourceId);
+        if(!allocated||!allocated.size)continue;
+        const quantity=allocated.get(itemId)??0;
+        const invoiceAvailable=quantity-(usedItem.get(sourceId+"|"+itemId+"|SUPPLIER_INVOICE")??0);
+        const deliveryAvailable=quantity-(usedItem.get(sourceId+"|"+itemId+"|DELIVERY_CHALLAN")??0);
+        if(requested>Math.min(invoiceAvailable,deliveryAvailable))
+          throw Object.assign(new Error("Selected item has only "+Math.max(0,Math.min(invoiceAvailable,deliveryAvailable))+" pieces available"),{httpStatus:422});
+      }
+
+      const invoiceLines:PreparedLine[]=[],challanLines:PreparedLine[]=[];
+      let subtotal=decimal(0);
+      for(const line of payload.lines){
+        const source=sourceById.get(line.receipt_line_id)!;
+        const stockLine=source.line,receipt=source.receipt!;
+        if(line.is_reject_return){
+          const reject:PreparedLine={
+            itemId:null,receiptLineId:stockLine.id,itemName:"Reject Return",baleNumber:stockLine.baleNumber,
+            sourceChallanNumber:receipt.challanNumber,sourceChallanDate:receipt.challanDate,isRejectReturn:true,
+            quantity:line.quantity,unitRate:decimal(0),taxRate:decimal(0),lineSubtotal:decimal(0),taxAmount:decimal(0),lineTotal:decimal(0)
+          };
+          invoiceLines.push({...reject});challanLines.push({...reject});continue;
+        }
+        const item=itemById.get(line.item_id!)!;
+        const parent=item.parentItemId?parentById.get(item.parentItemId):null;
+        const itemName=parent?parent.name+" - "+item.name:item.name;
+        const unitRate=decimal(line.unit_rate),taxRate=decimal(line.tax_rate);
+        const lineSubtotal=round2(unitRate.mul(line.quantity));
+        const lineTax=round2(lineSubtotal.mul(taxRate).div(100));
+        subtotal=subtotal.plus(lineSubtotal);
+        const sourceData={
+          itemId:item.id,receiptLineId:stockLine.id,itemName,baleNumber:stockLine.baleNumber,
+          sourceChallanNumber:receipt.challanNumber,sourceChallanDate:receipt.challanDate,
+          isRejectReturn:false,quantity:line.quantity
+        };
+        invoiceLines.push({...sourceData,unitRate,taxRate,lineSubtotal,taxAmount:lineTax,lineTotal:lineSubtotal.plus(lineTax)});
+        challanLines.push({...sourceData,unitRate:decimal(0),taxRate:decimal(0),lineSubtotal:decimal(0),taxAmount:decimal(0),lineTotal:decimal(0)});
+      }
+      subtotal=round2(subtotal);
+      const brokerageAmount=brokerage.rate==null?decimal(0):round2(subtotal.mul(brokerage.rate).div(100));
+      const brokerageDeduction=brokerage.payer==="PARTY"?brokerageAmount:decimal(0);
+      const calculated=calculateInvoiceTax(invoiceLines,subtotal,payload.tax_type,brokerageDeduction);
+      const invoiceNumber=await nextDocumentNumber(tx,organisationId,entity.id,entity.legalName,payload.document_date,"SUPPLIER_INVOICE");
+      const challanNumber=await nextDocumentNumber(tx,organisationId,entity.id,entity.legalName,payload.document_date,"DELIVERY_CHALLAN");
+      const snapshot=documentSnapshot(entity,party,organisationId,req.user!.id);
+      const date=new Date(payload.document_date+"T00:00:00.000Z");
+      const invoice=await tx.outwardDocument.create({data:{
+        ...snapshot,documentType:"SUPPLIER_INVOICE",documentNumber:invoiceNumber,documentDate:date,dueDate:null,
+        deliveryChallanNumber:challanNumber,subtotal:calculated.subtotal,taxTotal:calculated.taxTotal,
+        grandTotal:calculated.taxableAmount.plus(calculated.taxTotal),brokerId:brokerage.broker?.id??null,
+        brokeragePayer:brokerage.payer,brokerageRate:brokerage.rate==null?null:decimal(brokerage.rate),
+        brokerageAmount,taxType:payload.tax_type,taxableAmount:calculated.taxableAmount,notes:payload.notes?.trim()||null
+      }});
+      const challan=await tx.outwardDocument.create({data:{
+        ...snapshot,documentType:"DELIVERY_CHALLAN",documentNumber:challanNumber,documentDate:date,dueDate:null,
+        deliveryChallanNumber:null,subtotal:decimal(0),taxTotal:decimal(0),grandTotal:decimal(0),
+        taxType:"CGST_SGST",taxableAmount:null,notes:payload.notes?.trim()||null
+      }});
+      await tx.outwardDocumentLine.createMany({data:invoiceLines.map(line=>toDocumentLine(line,organisationId,invoice.id))});
+      await tx.outwardDocumentLine.createMany({data:challanLines.map(line=>toDocumentLine(line,organisationId,challan.id))});
+      for(const line of payload.lines){
+        if(line.is_reject_return||!line.item_id)continue;
+        const item=itemById.get(line.item_id)!;
+        const agreedRate=decimal(line.unit_rate);
+        const existing=await tx.partyItemRate.findUnique({
+          where:{organisationId_partyId_itemId:{organisationId,partyId:party.id,itemId:item.id}}
+        });
+        if(item.defaultRate&&agreedRate.equals(item.defaultRate)&&(!existing||!existing.isActive||existing.effectiveFrom>date))continue;
+        await tx.partyItemRate.upsert({
+          where:{organisationId_partyId_itemId:{organisationId,partyId:party.id,itemId:item.id}},
+          create:{organisationId,partyId:party.id,itemId:item.id,agreedRate,effectiveFrom:date,isActive:true},
+          update:{agreedRate,effectiveFrom:date,isActive:true}
+        });
+      }
+      if(brokerage.broker&&brokerage.payer==="COMPANY"&&brokerageAmount.greaterThan(0))
+        await addLedgerEntry(tx,organisationId,brokerage.broker.id,invoice.id,"ACCRUAL",date,brokerageAmount,req.user!.id);
+      return {invoiceId:invoice.id,challanId:challan.id};
+    });
+    const [invoice,deliveryChallan]=await Promise.all([
+      fetchOutwardDocument(ids.invoiceId,organisationId),fetchOutwardDocument(ids.challanId,organisationId)
+    ]);
+    res.status(201).json({invoice,delivery_challan:deliveryChallan});
+  }catch(error:any){
+    if(error.httpStatus){res.status(error.httpStatus).json({detail:error.message});return;}
+    if(error instanceof Prisma.PrismaClientKnownRequestError&&["P2002","P2003","P2014"].includes(error.code)){
+      res.status(409).json({detail:"Could not save outward documents"});return;
     }
     throw error;
   }
