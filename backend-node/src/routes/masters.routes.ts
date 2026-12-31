@@ -172,7 +172,7 @@ mastersRouter.post("/parties", async (req, res) => {
     res.status(201).json(partyOut(row));
   } catch (e) { if (!dbConflict(e,res,"Party name already exists")) throw e; }
 });
-mastersRouter.patch("/parties/:party_id", async (req, res) => {
+mastersRouter.patch("/parties/:party_id", requireRoles("admin"), async (req, res) => {
   if (invalidId(req.params.party_id,res)) return;
   const body = parseBody(partySchema, req.body, res); if (!body) return;
   try {
