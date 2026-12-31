@@ -131,14 +131,6 @@ async function optionalOutwardRows<T>(query: () => Promise<T>, fallback: T): Pro
   }
 }
 async function validateReceiptReferences(tx: Tx, payload: ReceiptInput, organisationId: string, oldItemIds: string[] = []) {
-  const factory = await tx.factory.findFirst({
-    where: { id: payload.factory_id, organisationId, OR: [{ isActive: true }, ...(oldItemIds.length ? [] : [])] }
-  });
-  if (!factory) return { error: "Factory or party not found" as const };
-  if (payload.party_id) {
-    const party = await tx.party.findFirst({ where: { id: payload.party_id, organisationId, isActive: true } });
-    if (!party) return { error: "Factory or party not found" as const };
-  }
   const itemIds = [...new Set([
     ...payload.lines.flatMap(line => line.item_id ? [line.item_id] : []),
     ...payload.lines.flatMap(line => line.item_details.map(detail => detail.item_id))
@@ -151,7 +143,7 @@ async function validateReceiptReferences(tx: Tx, payload: ReceiptInput, organisa
   if (payload.lines.some(line => line.item_details.some(detail => itemById.get(detail.item_id)?.baseUom.toUpperCase() !== "PCS"))) {
     return { error: "Saree item details must use the PCS unit" as const };
   }
-  return { factory, itemIds, itemById };
+  return { itemIds, itemById };
 }
 
 // POST /receipts — serialise receipt-number generation per factory with a row lock.
@@ -189,7 +181,7 @@ receiptsRouter.post("/receipts", requireRoles("admin","inventory"), async (req,r
         lrNumber:payload.lr_number,lrDate:asDate(payload.lr_date),
         sareeDescription:payload.saree_description || null,
         challanNumber:payload.challan_number || null,challanDate:asDate(payload.challan_date),
-        totalItemQuantity:total == null ? null : BigInt(total),notes:payload.notes?.trim() || null,
+        totalItemQuantity:total == null ? null : BigInt(total),notes:payload.notes ?? null,
         createdBy:req.user!.id
       }});
       for(const line of payload.lines){
@@ -316,7 +308,7 @@ receiptsRouter.put("/receipts/:receipt_id",requireRoles("admin","inventory"),asy
         ...(Object.prototype.hasOwnProperty.call(req.body,"lr_date")?{lrDate:asDate(payload.lr_date)}:{}),
         ...(Object.prototype.hasOwnProperty.call(req.body,"saree_description")?{sareeDescription:payload.saree_description||null}:{}),
         challanNumber:payload.challan_number||null,challanDate:asDate(payload.challan_date),
-        totalItemQuantity:newTotal==null?null:BigInt(newTotal),notes:payload.notes?.trim()||null
+        totalItemQuantity:newTotal==null?null:BigInt(newTotal),notes:payload.notes??null
       }});
       await tx.inwardReceiptLine.update({where:{id:existingLine.id},data:{
         itemId:linePayload.item_id??null,baleNumber:linePayload.bale_number,
