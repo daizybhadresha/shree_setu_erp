@@ -34,7 +34,7 @@ function ledgerOut(entry: any, extra: {partyName?:string|null;brokerageAmount?:n
   return {
     id:entry.id, outward_document_id:entry.outwardDocumentId ?? null, entry_type:entry.entryType,
     entry_date:dateOut(entry.entryDate), signed_amount:Number(entry.signedAmount),
-    brokerage_amount:extra.brokerageAmount ?? Math.abs(Number(entry.signedAmount)),
+    brokerage_amount:extra.brokerageAmount ?? 0,
     party_name:extra.partyName ?? null, reference:extra.reference ?? entry.reference ?? null,
     notes:entry.notes ?? null
   };
@@ -127,7 +127,7 @@ outwardRouter.get("/brokers/:broker_id/ledger",async(req,res)=>{
       orderBy:[{documentDate:"desc"},{createdAt:"desc"}]
     })
   ]);
-  const documentById=new Map(documents.map(d=>[d.id,d]));
+  const documentById=new Map(documents.map(d=>[d.id,d] as const));
   const ledgerEntries=entries.map(entry=>{
     const document=entry.outwardDocumentId?documentById.get(entry.outwardDocumentId):undefined;
     return ledgerOut(entry,{
@@ -165,7 +165,7 @@ outwardRouter.post("/brokers/:broker_id/payments",requireRoles("admin"),async(re
     signedAmount:new Prisma.Decimal(-body.amount),reference:body.reference||null,
     notes:body.notes??null,createdBy:req.user!.id
   }});
-  res.status(201).json(ledgerOut(entry,{brokerageAmount:body.amount}));
+  res.status(201).json(ledgerOut(entry));
 });
 
 outwardRouter.get("/outward",async(req,res)=>{
@@ -374,7 +374,7 @@ async function sourceUsage(tx:Prisma.TransactionClient,organisationId:string,lin
     lineIds.map(()=>"?").join(",")+") GROUP BY ol.receipt_line_id",
     organisationId,documentType,...lineIds
   );
-  return new Map(rows.map(row=>[row.receiptLineId,Number(row.quantity)]));
+  return new Map(rows.map(row=>[row.receiptLineId,Number(row.quantity)] as const));
 }
 function toDocumentLine(input:PreparedLine,organisationId:string,documentId:string) {
   return {
@@ -409,14 +409,14 @@ outwardRouter.post("/outward",requireRoles("admin","inventory"),async(req,res)=>
         if(itemById.size!==itemIds.length)throw Object.assign(new Error("One or more invoice items are invalid"),{httpStatus:422});
         const parentIds=[...new Set(items.flatMap(item=>item.parentItemId?[item.parentItemId]:[]))];
         const parents=parentIds.length?await tx.item.findMany({where:{organisationId,id:{in:parentIds}}}):[];
-        const parentById=new Map(parents.map(item=>[item.id,item]));
+        const parentById=new Map(parents.map(item=>[item.id,item] as const));
         const sourceIds=[...new Set(payload.lines.flatMap(line=>line.receipt_line_id?[line.receipt_line_id]:[]))];
         const sourceById=new Map<string,{line:any;receipt:any}>();
         if(sourceIds.length){
           await tx.$queryRawUnsafe("SELECT id FROM inward_receipt_lines WHERE organisation_id=? AND id IN ("+sourceIds.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",organisationId,...sourceIds);
           const sources=await tx.inwardReceiptLine.findMany({where:{organisationId,id:{in:sourceIds}}});
           const receipts=await tx.inwardReceipt.findMany({where:{organisationId,id:{in:[...new Set(sources.map(s=>s.receiptId))]}}});
-          const receiptById=new Map(receipts.map(r=>[r.id,r]));
+          const receiptById=new Map(receipts.map(r=>[r.id,r] as const));
           for(const line of sources){const receipt=receiptById.get(line.receiptId);if(receipt)sourceById.set(line.id,{line,receipt});}
           if(sourceById.size!==sourceIds.length)throw Object.assign(new Error("One or more selected bales are invalid"),{httpStatus:422});
           if([...sourceById.values()].some(source=>source.receipt.partyId!==party.id))
@@ -466,10 +466,10 @@ outwardRouter.post("/outward",requireRoles("admin","inventory"),async(req,res)=>
         );
         if(inactiveRows.length)throw Object.assign(new Error("Reactivate the bale's items before dispatch"),{httpStatus:422});
         const used=await sourceUsage(tx,organisationId,sourceIds,"DELIVERY_CHALLAN");
-        const sourceById=new Map(sources.map(s=>[s.id,s]));
+        const sourceById=new Map(sources.map(s=>[s.id,s] as const));
         const itemIds=[...new Set(sources.flatMap(s=>s.itemId?[s.itemId]:[]))];
         const items=itemIds.length?await tx.item.findMany({where:{organisationId,id:{in:itemIds}}}):[];
-        const itemById=new Map(items.map(item=>[item.id,item]));
+        const itemById=new Map(items.map(item=>[item.id,item] as const));
         for(const line of payload.lines){
           const source=sourceById.get(line.receipt_line_id!)!;
           const receipt=receiptById.get(source.receiptId)!;
@@ -582,8 +582,8 @@ outwardRouter.post("/outward/paired",requireRoles("admin","inventory"),async(req
         sourceIds.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",organisationId,...sourceIds);
       const sources=await tx.inwardReceiptLine.findMany({where:{organisationId,id:{in:sourceIds}}});
       const receipts=await tx.inwardReceipt.findMany({where:{organisationId,id:{in:[...new Set(sources.map(s=>s.receiptId))]}}});
-      const receiptById=new Map(receipts.map(receipt=>[receipt.id,receipt]));
-      const sourceById=new Map(sources.map(line=>[line.id,{line,receipt:receiptById.get(line.receiptId)}]));
+      const receiptById=new Map(receipts.map(receipt=>[receipt.id,receipt] as const));
+      const sourceById=new Map(sources.map(line=>[line.id,{line,receipt:receiptById.get(line.receiptId)}] as const));
       if(sourceById.size!==sourceIds.length||[...sourceById.values()].some(source=>!source.receipt))
         throw Object.assign(new Error("One or more selected bales are invalid"),{httpStatus:422});
       if([...sourceById.values()].some(source=>source.receipt!.partyId!==party.id))
@@ -602,7 +602,7 @@ outwardRouter.post("/outward/paired",requireRoles("admin","inventory"),async(req
 
       const itemIds=[...new Set(payload.lines.filter(line=>!line.is_reject_return&&line.item_id).map(line=>line.item_id!))];
       const items=itemIds.length?await tx.item.findMany({where:{organisationId,id:{in:itemIds},isActive:true}}):[];
-      const itemById=new Map(items.map(item=>[item.id,item]));
+      const itemById=new Map(items.map(item=>[item.id,item] as const));
       if(itemById.size!==itemIds.length)throw Object.assign(new Error("One or more selected items are invalid"),{httpStatus:422});
       if(items.some(item=>item.baseUom.toUpperCase()!=="PCS"))
         throw Object.assign(new Error("Outward saree items must use the PCS unit"),{httpStatus:422});
@@ -769,7 +769,7 @@ async function loadAndLockDocumentGroup(tx:Prisma.TransactionClient,organisation
   const locked=await tx.outwardDocument.findMany({where:{organisationId,id:{in:ids}}});
   if(locked.some(p=>p.partyId!==document.partyId))
     throw Object.assign(new Error("Linked outward documents have different parties"),{httpStatus:409});
-  const byId=new Map(locked.map(row=>[row.id,row]));
+  const byId=new Map(locked.map(row=>[row.id,row] as const));
   return {documents:ids.map(id=>byId.get(id)).filter(Boolean),lines:await tx.outwardDocumentLine.findMany({where:{organisationId,documentId:{in:ids}}})};
 }
 async function lockSourceLines(tx:Prisma.TransactionClient,organisationId:string,lines:any[]){
@@ -850,7 +850,7 @@ outwardRouter.post("/outward/:document_id/restore",requireRoles("admin","invento
     const sourceById=new Map(sources.map(source=>[source.id,{source,receipt:receiptById.get(source.receiptId)}]));
     if(sourceById.size!==sourceIds.length)
       throw Object.assign(new Error("A source parcel no longer exists"),{httpStatus:409});
-    const documentById=new Map(group.documents.map(document=>[document.id,document]));
+    const documentById=new Map(group.documents.map(document=>[document.id,document] as const));
     for(const line of group.lines){
       if(!line.receiptLineId)continue;
       const pair=sourceById.get(line.receiptLineId)!;
@@ -861,7 +861,9 @@ outwardRouter.post("/outward/:document_id/restore",requireRoles("admin","invento
     }
     const detailRows=sourceIds.length?await tx.inwardReceiptItemDetail.findMany({where:{organisationId,receiptLineId:{in:sourceIds}}}):[];
     const limits=new Map<string,number>();
+    const sourceDetailLines=new Set<string>();
     for(const detail of detailRows){
+      sourceDetailLines.add(detail.receiptLineId);
       const key=detail.receiptLineId+"|"+detail.itemId;
       limits.set(key,(limits.get(key)??0)+Number(detail.quantity));
     }
@@ -888,7 +890,7 @@ outwardRouter.post("/outward/:document_id/restore",requireRoles("admin","invento
       totalUsed.set(key,(totalUsed.get(key)??0)+Number(line.quantity));
       if(totalUsed.get(key)!>total)
         throw Object.assign(new Error("Bale "+pair.source.baleNumber+" no longer has enough available quantity to restore"),{httpStatus:409});
-      if(line.itemId&&limits.size){
+      if(line.itemId&&sourceDetailLines.has(line.receiptLineId)){
         const itemKey=line.receiptLineId+"|"+line.itemId;
         const available=limits.get(itemKey)??0;
         const typeKey=line.receiptLineId+"|"+line.itemId+"|"+document.documentType;
