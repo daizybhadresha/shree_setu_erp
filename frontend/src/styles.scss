@@ -1825,3 +1825,13 @@ body { background: var(--shree-ivory); color: var(--shree-ink); }
 }
 
 .master-export-hint { margin: 2px 7px 5px; border-bottom: 1px solid #EFE7DF; padding: 5px 3px 9px; color: #89796D; font-size: 10px; }
+
+
+.pin-lookup-message {
+  display: block;
+  margin: 5px 2px 0;
+  color: #58745d;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.pin-lookup-message--error { color: #b23b32; }
