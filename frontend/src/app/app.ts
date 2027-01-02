@@ -238,13 +238,12 @@ export class App {
   readonly itemColumns: MasterDataColumn[] = [
     { key: 'default_rate', label: 'Default rate (₹)', filterType: 'number' },
   ];
-  readonly factoryFields: MasterDataField[] = [
+  { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
+readonly factoryFields: MasterDataField[] = [
     { key: 'name', label: 'Factory name *', type: 'text', required: true, maxLength: 160, placeholder: 'Factory name' },
     { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
     { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
-    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },
-    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
-  ];
+    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },  ];
   readonly countryCodeOptions = [
     { value: '+91', label: 'India (+91)' },
     { value: '+1', label: 'United States / Canada (+1)' },
@@ -255,7 +254,8 @@ export class App {
     { value: '+49', label: 'Germany (+49)' },
     { value: '+33', label: 'France (+33)' },
   ];
-  readonly brokerFields: MasterDataField[] = [
+  { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
+readonly brokerFields: MasterDataField[] = [
     { key: 'name', label: 'Broker name *', type: 'text', required: true, maxLength: 200, placeholder: 'Broker name' },
     { key: 'default_brokerage_rate', label: 'Default brokerage %', type: 'number', required: true, placeholder: '2.00' },
     {
@@ -271,16 +271,13 @@ export class App {
     },
     { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
     { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
-    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },
-    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
-  ];
-  readonly legalEntityFields: MasterDataField[] = [
+    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },  ];
+  { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code', optionalLabel: 'Optional' },
+readonly legalEntityFields: MasterDataField[] = [
     { key: 'legal_name', label: 'Legal name *', type: 'text', required: true, maxLength: 200, placeholder: 'Registered legal name' },
     { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area', optionalLabel: 'Optional' },
     { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City', optionalLabel: 'Optional' },
-    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State', optionalLabel: 'Optional' },
-    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code', optionalLabel: 'Optional' },
-    { key: 'mobile_number', label: 'Mobile number', type: 'text', maxLength: 40, placeholder: '+91 9876543210', optionalLabel: 'Optional' },
+    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State', optionalLabel: 'Optional' },    { key: 'mobile_number', label: 'Mobile number', type: 'text', maxLength: 40, placeholder: '+91 9876543210', optionalLabel: 'Optional' },
     { key: 'email', label: 'Email', type: 'text', maxLength: 254, placeholder: 'accounts@company.com', optionalLabel: 'Optional' },
     { key: 'bank_account_holder', label: 'Bank account holder', type: 'text', maxLength: 200, placeholder: 'Account holder name', optionalLabel: 'Optional' },
     { key: 'bank_name', label: 'Bank name', type: 'text', maxLength: 160, placeholder: 'State Bank of India', optionalLabel: 'Optional' },
@@ -1669,7 +1666,8 @@ export class App {
   }
 
   private buildPartyFields(): void {
-    this.partyFields = [
+    this.{ key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
+partyFields = [
       { key: 'name', label: 'Business name *', type: 'text', required: true, maxLength: 200, placeholder: 'Party name' },
       {
         key: 'phone',
@@ -1684,9 +1682,7 @@ export class App {
       },
       { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
       { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
-      { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },
-      { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
-      { key: 'gst_number', label: 'GSTIN', type: 'text', maxLength: 15, placeholder: 'GST registration number', optionalLabel: 'Optional' },
+      { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },      { key: 'gst_number', label: 'GSTIN', type: 'text', maxLength: 15, placeholder: 'GST registration number', optionalLabel: 'Optional' },
     ];
   }
 
