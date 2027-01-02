@@ -305,7 +305,7 @@ export class MasterDataPanelComponent implements OnChanges {
   statusFilter = 'All';
   filterValues: Record<string, string> = {};
   filterDraft = '';
-  sortKey = '';
+  sortKey = 'name';
   sortDirection: 'asc' | 'desc' = 'asc';
   page = 1;
   pageSize = 10;
