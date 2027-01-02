@@ -63,7 +63,7 @@ export interface MasterDataColumn {
         </label>
         }
         @if (referenceDesign) {
-          <label class="master-data-filter master-mobile-sort">
+          <label class="master-data-filter">
             <span>Sort by</span>
             <select [(ngModel)]="sortKey" (ngModelChange)="page = 1" name="mobileSort">
               <option value="">Sort by</option>
@@ -74,7 +74,7 @@ export interface MasterDataColumn {
               <option value="status">Status</option>
             </select>
           </label>
-          <button type="button" class="master-data-tool-button master-mobile-sort" [disabled]="!sortKey" (click)="sortDirection = sortDirection === 'asc' ? 'desc' : 'asc'" [attr.aria-label]="sortDirection === 'asc' ? 'Sort descending' : 'Sort ascending'" [title]="sortDirection === 'asc' ? 'Sort descending' : 'Sort ascending'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</button>
+          <button type="button" class="master-data-tool-button" [disabled]="!sortKey" (click)="sortDirection = sortDirection === 'asc' ? 'desc' : 'asc'" [attr.aria-label]="sortDirection === 'asc' ? 'Sort descending' : 'Sort ascending'" [title]="sortDirection === 'asc' ? 'Sort descending' : 'Sort ascending'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</button>
         }
         @if (referenceDesign && hasActiveFilters) {
           <button type="button" class="master-clear-filters" (click)="clearFilters()">Clear all filters</button>
