@@ -350,7 +350,7 @@ mastersRouter.post("/legal-entities",requireRoles("admin"),async(req,res)=>{
 mastersRouter.patch("/legal-entities/:entity_id",requireRoles("admin"),async(req,res)=>{
   const id=routeParam(routeParam(req.params.entity_id));if(invalidId(id,res))return;const body=parseBody(legalEntitySchema,req.body,res);if(!body)return;
   try{const r=await prisma.legalEntity.updateMany({where:{id,organisationId:orgId(req.user!)},data:{
-    legalName:body.legal_name,address:body.address,mobileNumber:body.mobile_number,email:body.email,
+    legalName:body.legal_name,addressLine:body.address_line,city:body.city,state:body.state,pincode:body.pincode,mobileNumber:body.mobile_number,email:body.email,
     bankAccountHolder:body.bank_account_holder,bankName:body.bank_name,bankBranch:body.bank_branch,bankAccountNumber:body.bank_account_number,
     bankIfsc:body.bank_ifsc||null,pan:body.pan,gstin:body.gstin||null,entityType:body.entity_type,status:body.status
   }});
