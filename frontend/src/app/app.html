@@ -556,7 +556,6 @@
             <span class="factory-heading-icon" aria-hidden="true"><svg lucideUsersRound [size]="20"></svg></span>
             <div><h1>Parties</h1><span class="intro-copy">Manage party details and agreed processing rates.</span></div>
             @if (partyTab() === 'overview' && user()?.role === 'admin') {
-              <button type="button" class="primary parties-add" (click)="partyPanel?.openNewForm()"><svg lucidePlus [size]="16" aria-hidden="true"></svg> Add party</button>
             }
           </section>
           <div class="party-tabs" role="tablist" aria-label="Party sections">
@@ -829,14 +828,9 @@
               <span class="factory-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21V8l6 3V8l6 3V4h6v17Z"/><path d="M7 16h2m3 0h2m3 0h2"/></svg></span>
               <div><h1>Factories</h1><span class="intro-copy">Manage receiving locations and status.</span></div>
               @if (user()?.role === 'admin') {
-                <button type="button" class="primary factory-add" (click)="factoryPanel.openNewForm()">+ <span>Add factory</span></button>
               }
             </header>
-            <section class="factory-summary" aria-label="Factory summary">
-              <article><span class="factory-summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21V8l6 3V8l6 3V4h6v17Z"/><path d="M7 16h2m3 0h2m3 0h2"/></svg></span><div><strong>{{ factories().length }}</strong><small>Total</small></div></article>
-              <article><span class="factory-summary-icon factory-summary-icon--active" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>{{ activeFactoryCount() }}</strong><small>Active</small></div></article>
-              <article><span class="factory-summary-icon factory-summary-icon--inactive" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></span><div><strong>{{ factories().length - activeFactoryCount() }}</strong><small>Inactive</small></div></article>
-            </section>
+  </section>
           <app-master-data-panel #factoryPanel
             title="Factories"
             [showSummary]="true"
