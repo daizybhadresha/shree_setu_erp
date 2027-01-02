@@ -33,10 +33,10 @@ export interface Party {
   name: string;
   phone: string | null;
   address: string | null;
-  address_line: string | null;
-  city: string | null;
-  state: string | null;
-  pincode: string | null;
+  address_line?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
   gst_number: string | null;
   is_active: boolean;
 }
@@ -62,10 +62,10 @@ export interface Broker {
   name: string;
   phone: string | null;
   address: string | null;
-  address_line: string | null;
-  city: string | null;
-  state: string | null;
-  pincode: string | null;
+  address_line?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
   default_brokerage_rate: number;
   is_active: boolean;
 }
@@ -81,10 +81,10 @@ export interface LegalEntity {
   id: string;
   legal_name: string;
   address: string | null;
-  address_line: string | null;
-  city: string | null;
-  state: string | null;
-  pincode: string | null;
+  address_line?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
   mobile_number: string | null;
   email: string | null;
   bank_account_holder: string | null;
