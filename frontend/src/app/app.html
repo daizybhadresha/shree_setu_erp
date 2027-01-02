@@ -574,7 +574,7 @@
               title="Parties"
               [showSummary]="true"
               [referenceDesign]="true"
-              [showAddButton]="false"
+              [showAddButton]="true"
               nameColumnLabel="Party"
               searchPlaceholder="Search name, mobile, GSTIN or address"
               [columns]="partyColumns"
@@ -693,6 +693,7 @@
           </section>
           <app-master-data-panel
             title="Program types"
+            [referenceDesign]="true"
             nameColumnLabel="Program Type Name"
             searchPlaceholder="Search program type or rate"
             [showSummary]="true"
@@ -838,6 +839,7 @@
             </section>
           <app-master-data-panel #factoryPanel
             title="Factories"
+            [showSummary]="true"
             [referenceDesign]="true"
             [columns]="factoryColumns"
             [fields]="factoryFields"
@@ -846,7 +848,7 @@
             [saving]="factorySaving()"
             [canEdit]="user()?.role === 'admin'"
             [canManageStatus]="true"
-            [showAddButton]="false"
+            [showAddButton]="true"
             nameColumnLabel="Factory"
             searchPlaceholder="Search factory or address"
             [editing]="editingFactoryId() !== null"
