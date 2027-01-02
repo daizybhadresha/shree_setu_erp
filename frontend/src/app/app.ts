@@ -270,6 +270,7 @@ readonly brokerFields: MasterDataField[] = [
       countryCodeKey: 'country_code',
       options: this.countryCodeOptions,
     },
+    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
     { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
     { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
     { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },  ];
