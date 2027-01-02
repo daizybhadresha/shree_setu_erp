@@ -446,7 +446,7 @@ export class App {
         brokerage_rate: `${broker.default_brokerage_rate ?? 2}%`,
       },
       status: broker.is_active ? 'Active' : 'Inactive',
-      details: [broker.phone, broker.address].filter((detail): detail is string => Boolean(detail)).join(' · '),
+      details: [broker.phone, this.formatAddress(broker)].filter((detail): detail is string => Boolean(detail)).join(' · '),
     })));
   readonly factoryPanelEntries = computed<MasterDataEntry[]>(() =>
     this.factories().map(factory => ({
@@ -1194,7 +1194,7 @@ export class App {
   }
 
   saveLegalEntity(): void {
-    if (legalEntityForm.pincode.trim() && !/^\d{6}$/.test(legalEntityForm.pincode.trim())) {
+    if (this.legalEntityForm.pincode.trim() && !/^\d{6}$/.test(this.legalEntityForm.pincode.trim())) {
       this.error.set('Enter a valid 6-digit PIN code.');
       return;
     }
@@ -1712,7 +1712,7 @@ export class App {
   }
 
   saveParty(): void {
-    if (partyForm.pincode.trim() && !/^\d{6}$/.test(partyForm.pincode.trim())) {
+    if (this.partyForm.pincode.trim() && !/^\d{6}$/.test(this.partyForm.pincode.trim())) {
       this.error.set('Enter a valid 6-digit PIN code.');
       return;
     }
@@ -1899,7 +1899,7 @@ export class App {
   }
 
   saveFactory(): void {
-    if (factoryForm.pincode.trim() && !/^\d{6}$/.test(factoryForm.pincode.trim())) {
+    if (this.factoryForm.pincode.trim() && !/^\d{6}$/.test(this.factoryForm.pincode.trim())) {
       this.error.set('Enter a valid 6-digit PIN code.');
       return;
     }
@@ -2009,7 +2009,7 @@ export class App {
   }
 
   saveBroker(): void {
-    if (brokerForm.pincode.trim() && !/^\d{6}$/.test(brokerForm.pincode.trim())) {
+    if (this.brokerForm.pincode.trim() && !/^\d{6}$/.test(this.brokerForm.pincode.trim())) {
       this.error.set('Enter a valid 6-digit PIN code.');
       return;
     }
