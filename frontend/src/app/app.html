@@ -827,10 +827,7 @@
             <header class="page-heading factory-heading">
               <span class="factory-heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 21V8l6 3V8l6 3V4h6v17Z"/><path d="M7 16h2m3 0h2m3 0h2"/></svg></span>
               <div><h1>Factories</h1><span class="intro-copy">Manage receiving locations and status.</span></div>
-              @if (user()?.role === 'admin') {
-              }
             </header>
-  </section>
           <app-master-data-panel #factoryPanel
             title="Factories"
             [showSummary]="true"
