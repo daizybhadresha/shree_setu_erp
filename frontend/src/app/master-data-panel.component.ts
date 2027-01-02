@@ -80,7 +80,7 @@ export interface MasterDataColumn {
           <button type="button" class="master-clear-filters" (click)="clearFilters()">Clear all filters</button>
         }
         <details class="master-export-menu">
-          <summary class="master-data-tool-button"><svg lucideDownload [size]="16" aria-hidden="true"></svg> Export <span aria-hidden="true">⌄</span></summary>
+          <summary class="master-data-tool-button"><svg lucideDownload [size]="16" aria-hidden="true"></svg> Export</summary>
           <div class="master-export-options">
             <p class="master-export-hint">{{ selectedIds.size ? selectedIds.size + ' selected records' : 'All filtered records' }}</p>
             <button type="button" (click)="exportData('xlsx')"><strong class="export-file-icon export-file-icon--excel">X</strong><span>Excel workbook<small>.xlsx</small></span></button>
@@ -227,24 +227,25 @@ export interface MasterDataColumn {
                     [(ngModel)]="model[field.countryCodeKey ?? 'country_code']" [required]="field.required ?? false">
                     @for (option of field.options ?? []; track option.value) { <option [value]="option.value">{{ option.label }}</option> }
                   </select>
-                  <input [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [(ngModel)]="model[field.key]"
+                  <input [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [ngModel]="model[field.key]" (ngModelChange)="onFieldChange(field.key, $event)"
                     type="tel" [attr.maxlength]="field.maxLength ?? null" [required]="field.required ?? false"
                     [placeholder]="field.placeholder ?? ''" [attr.pattern]="field.pattern ?? null">
                 </div>
               } @else if (field.type === 'textarea') {
-                <textarea [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [(ngModel)]="model[field.key]"
+                <textarea [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [ngModel]="model[field.key]" (ngModelChange)="onFieldChange(field.key, $event)"
                   [attr.maxlength]="field.maxLength ?? null" [required]="field.required ?? false"
                   [placeholder]="field.placeholder ?? ''" rows="3"></textarea>
               } @else if (field.type === 'select') {
-                <select [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [(ngModel)]="model[field.key]"
+                <select [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [ngModel]="model[field.key]" (ngModelChange)="onFieldChange(field.key, $event)"
                   [required]="field.required ?? false">
                   @for (option of field.options ?? []; track option.value) { <option [value]="option.value">{{ option.label }}</option> }
                 </select>
               } @else {
-                <input [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [(ngModel)]="model[field.key]"
+                <input [id]="'drawer-' + field.key" [name]="'drawer-' + field.key" [ngModel]="model[field.key]" (ngModelChange)="onFieldChange(field.key, $event)"
                   [type]="field.type" [attr.maxlength]="field.maxLength ?? null" [required]="field.required ?? false"
                   [placeholder]="field.placeholder ?? ''" [attr.pattern]="field.pattern ?? null"
                   [attr.min]="field.min ?? null" [attr.step]="field.step ?? null">
+                @if (field.key === 'pincode' && pinLookupMessage) { <small class="pin-lookup-message" [class.pin-lookup-message--error]="pinLookupError" role="status">{{ pinLookupMessage }}</small> }
               }
             }
             <footer>
@@ -310,6 +311,9 @@ export class MasterDataPanelComponent implements OnChanges {
   page = 1;
   pageSize = 10;
   selectedIds = new Set<string>();
+  pinLookupMessage = '';
+  pinLookupError = false;
+  private pinLookupRequest = 0;
 
   get allFilteredSelected(): boolean {
     return this.filteredEntries.length > 0 && this.filteredEntries.every(entry => this.selectedIds.has(entry.id));
@@ -350,6 +354,40 @@ export class MasterDataPanelComponent implements OnChanges {
 
   columnFilterOptions(key: string): string[] {
     return [...new Set(this.entries.map(entry => this.columnValue(entry, key)).filter(Boolean))].sort();
+  }
+
+  onFieldChange(key: string, value: string | number): void {
+    this.model[key] = value;
+    if (key !== 'pincode') return;
+    const pincode = String(value ?? '').trim();
+    const request = ++this.pinLookupRequest;
+    this.pinLookupMessage = '';
+    this.pinLookupError = false;
+    if (!pincode || !/^\d{6}$/.test(pincode)) return;
+    this.pinLookupMessage = 'Looking up PIN code…';
+    void fetch('https://api.postalpincode.in/pincode/' + encodeURIComponent(pincode))
+      .then(response => {
+        if (!response.ok) throw new Error('The PIN code service is unavailable.');
+        return response.json();
+      })
+      .then((payload: Array<{ Status?: string; PostOffice?: Array<{ District?: string; State?: string }> | null }>) => {
+        if (request !== this.pinLookupRequest || String(this.model['pincode'] ?? '').trim() !== pincode) return;
+        const result = payload?.[0];
+        const office = result?.PostOffice?.[0];
+        if (result?.Status?.toLowerCase() !== 'success' || !office?.District || !office?.State) {
+          this.pinLookupError = true;
+          this.pinLookupMessage = 'No location found for this PIN code. Please check it or enter city and state manually.';
+          return;
+        }
+        this.model['city'] = office.District;
+        this.model['state'] = office.State;
+        this.pinLookupMessage = 'City and state filled from PIN code. You can edit them.';
+      })
+      .catch(() => {
+        if (request !== this.pinLookupRequest) return;
+        this.pinLookupError = true;
+        this.pinLookupMessage = 'Could not look up this PIN code. Check your connection or enter city and state manually.';
+      });
   }
 
   onSearchChange(value: string): void {
