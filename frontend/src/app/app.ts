@@ -174,20 +174,23 @@ export class App {
   loginEmail = '';
   loginPassword = '';
   loginBusy = false;
-  partyForm = { name: '', country_code: '+91', phone: '', address: '', gst_number: '' };
+  partyForm = { name: '', country_code: '+91', phone: '', address_line: '', city: '', state: '', pincode: '', gst_number: '' };
   itemForm = { name: '', default_rate: '' as string | number };
   partyItemRateForm = {
     agreed_rate: '',
     effective_from: new Date().toISOString().slice(0, 10),
     is_active: true,
   };
-  factoryForm = { name: '', address: '' };
-  brokerForm = { name: '', country_code: '+91', phone: '', address: '', default_brokerage_rate: 2 };
+  factoryForm = { name: '', address_line: '', city: '', state: '', pincode: '' };
+  brokerForm = { name: '', country_code: '+91', phone: '', address_line: '', city: '', state: '', pincode: '', default_brokerage_rate: 2 };
   brokerPaymentForm = { entry_date: new Date().toISOString().slice(0, 10), amount: '', reference: '', notes: '' };
   legalEntityForm = {
     legal_name: '',
-    address: '',
-    mobile_number: '',
+    address_line: '',
+    city: '',
+    state: '',
+    pincode: '',
+    mobile_number: ''
     email: '',
     bank_account_holder: '',
     bank_name: '',
@@ -237,7 +240,10 @@ export class App {
   ];
   readonly factoryFields: MasterDataField[] = [
     { key: 'name', label: 'Factory name *', type: 'text', required: true, maxLength: 160, placeholder: 'Factory name' },
-    { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Factory address' },
+    { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
+    { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
+    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },
+    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
   ];
   readonly countryCodeOptions = [
     { value: '+91', label: 'India (+91)' },
@@ -263,11 +269,17 @@ export class App {
       countryCodeKey: 'country_code',
       options: this.countryCodeOptions,
     },
-    { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Broker address' },
+    { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
+    { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
+    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },
+    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
   ];
   readonly legalEntityFields: MasterDataField[] = [
     { key: 'legal_name', label: 'Legal name *', type: 'text', required: true, maxLength: 200, placeholder: 'Registered legal name' },
-    { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Business address', optionalLabel: 'Optional' },
+    { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area', optionalLabel: 'Optional' },
+    { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City', optionalLabel: 'Optional' },
+    { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State', optionalLabel: 'Optional' },
+    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code', optionalLabel: 'Optional' },
     { key: 'mobile_number', label: 'Mobile number', type: 'text', maxLength: 40, placeholder: '+91 9876543210', optionalLabel: 'Optional' },
     { key: 'email', label: 'Email', type: 'text', maxLength: 254, placeholder: 'accounts@company.com', optionalLabel: 'Optional' },
     { key: 'bank_account_holder', label: 'Bank account holder', type: 'text', maxLength: 200, placeholder: 'Account holder name', optionalLabel: 'Optional' },
@@ -376,6 +388,11 @@ export class App {
   readonly inventoryActiveFilterCount = computed(() =>
     Object.values(this.inventoryFilters()).reduce((count, values) => count + values.length, 0)
   );
+  private formatAddress(record: { address_line?: string | null; city?: string | null; state?: string | null; pincode?: string | null; address?: string | null }): string {
+    const parts = [record.address_line, record.city, record.state, record.pincode].map(value => value?.trim()).filter((value): value is string => Boolean(value));
+    return parts.join(', ') || record.address || '';
+  }
+
   readonly partyPanelEntries = computed<MasterDataEntry[]>(() =>
     this.parties().map(party => ({
       id: party.id,
@@ -383,7 +400,7 @@ export class App {
       values: {
         mobile: party.phone ?? '—',
         gstin: party.gst_number ?? '—',
-        address: party.address ?? '—',
+        address: this.formatAddress(party) || '—',
       },
       status: party.is_active ? 'Active' : 'Inactive',
       searchValues: Object.values(party),
@@ -425,7 +442,7 @@ export class App {
       name: broker.name,
       values: {
         mobile: broker.phone ?? '—',
-        address: broker.address ?? '—',
+        address: this.formatAddress(broker) || '—',
         brokerage_rate: `${broker.default_brokerage_rate ?? 2}%`,
       },
       status: broker.is_active ? 'Active' : 'Inactive',
@@ -435,9 +452,9 @@ export class App {
     this.factories().map(factory => ({
       id: factory.id,
       name: factory.name,
-      values: { address: factory.address ?? '—' },
+      values: { address: this.formatAddress(factory) || '—' },
       status: factory.is_active ? 'Active' : 'Inactive',
-      details: factory.address ?? '',
+      details: this.formatAddress(factory),
     })));
   readonly activeFactoryCount = computed(() => this.factories().filter(factory => factory.is_active).length);
   readonly legalEntityPanelEntries = computed<MasterDataEntry[]>(() =>
@@ -1177,6 +1194,10 @@ export class App {
   }
 
   saveLegalEntity(): void {
+    if (legalEntityForm.pincode.trim() && !/^\d{6}$/.test(legalEntityForm.pincode.trim())) {
+      this.error.set('Enter a valid 6-digit PIN code.');
+      return;
+    }
     const legalName = this.legalEntityForm.legal_name.trim();
     const pan = this.legalEntityForm.pan.trim().toUpperCase();
     const gstin = this.legalEntityForm.gstin.trim().toUpperCase();
@@ -1203,7 +1224,10 @@ export class App {
     const entityId = this.editingLegalEntityId();
     const payload = {
       legal_name: legalName,
-      address: this.legalEntityForm.address.trim() || null,
+      address_line: this.legalEntityForm.address_line.trim() || null,
+      city: this.legalEntityForm.city.trim() || null,
+      state: this.legalEntityForm.state.trim() || null,
+      pincode: this.legalEntityForm.pincode.trim() || null,
       mobile_number: this.legalEntityForm.mobile_number.trim() || null,
       email: this.legalEntityForm.email.trim() || null,
       bank_account_holder: this.legalEntityForm.bank_account_holder.trim() || null,
@@ -1247,7 +1271,10 @@ export class App {
     if (!entity) return;
     this.legalEntityForm = {
       legal_name: entity.legal_name,
-      address: entity.address ?? '',
+      address_line: entity.address_line ?? '',
+      city: entity.city ?? '',
+      state: entity.state ?? '',
+      pincode: entity.pincode ?? '',
       mobile_number: entity.mobile_number ?? '',
       email: entity.email ?? '',
       bank_account_holder: entity.bank_account_holder ?? '',
@@ -1272,8 +1299,11 @@ export class App {
   private resetLegalEntityForm(): void {
     this.legalEntityForm = {
       legal_name: '',
-      address: '',
-      mobile_number: '',
+      address_line: '',
+      city: '',
+      state: '',
+      pincode: '',
+      mobile_number: ''
       email: '',
       bank_account_holder: '',
       bank_name: '',
@@ -1652,7 +1682,10 @@ export class App {
         countryCodeKey: 'country_code',
         options: this.countryCodeOptions,
       },
-      { key: 'address', label: 'Address', type: 'textarea', placeholder: 'Business address' },
+      { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
+      { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
+      { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },
+      { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
       { key: 'gst_number', label: 'GSTIN', type: 'text', maxLength: 15, placeholder: 'GST registration number', optionalLabel: 'Optional' },
     ];
   }
@@ -1679,6 +1712,10 @@ export class App {
   }
 
   saveParty(): void {
+    if (partyForm.pincode.trim() && !/^\d{6}$/.test(partyForm.pincode.trim())) {
+      this.error.set('Enter a valid 6-digit PIN code.');
+      return;
+    }
     const name = this.partyForm.name.trim();
     if (this.partySaving() || !name) return;
 
@@ -1692,7 +1729,10 @@ export class App {
     const payload = {
       name,
       phone,
-      address: this.partyForm.address.trim() || null,
+      address_line: this.partyForm.address_line.trim() || null,
+      city: this.partyForm.city.trim() || null,
+      state: this.partyForm.state.trim() || null,
+      pincode: this.partyForm.pincode.trim() || null,
       gst_number: this.partyForm.gst_number.trim().toUpperCase() || null,
     };
     this.partySaving.set(true);
@@ -1729,7 +1769,7 @@ export class App {
       name: party.name,
       country_code: contact.country_code,
       phone: contact.phone,
-      address: party.address ?? '',
+      address_line: party.address_line ?? '', city: party.city ?? '', state: party.state ?? '', pincode: party.pincode ?? '',
       gst_number: party.gst_number ?? '',
     };
     this.editingPartyId.set(party.id);
@@ -1743,7 +1783,7 @@ export class App {
   }
 
   private resetPartyForm(): void {
-    this.partyForm = { name: '', country_code: '+91', phone: '', address: '', gst_number: '' };
+    this.partyForm = { name: '', country_code: '+91', phone: '', address_line: '', city: '', state: '', pincode: '', gst_number: '' };
     this.editingPartyId.set(null);
   }
 
@@ -1859,13 +1899,20 @@ export class App {
   }
 
   saveFactory(): void {
+    if (factoryForm.pincode.trim() && !/^\d{6}$/.test(factoryForm.pincode.trim())) {
+      this.error.set('Enter a valid 6-digit PIN code.');
+      return;
+    }
     const name = this.factoryForm.name.trim();
     if (this.factorySaving() || !name) return;
 
     const factoryId = this.editingFactoryId();
     const payload = {
       name,
-      address: this.factoryForm.address.trim() || null,
+      address_line: this.factoryForm.address_line.trim() || null,
+      city: this.factoryForm.city.trim() || null,
+      state: this.factoryForm.state.trim() || null,
+      pincode: this.factoryForm.pincode.trim() || null,
     };
     this.factorySaving.set(true);
     this.error.set('');
@@ -1896,7 +1943,7 @@ export class App {
     if (this.user()?.role !== 'admin' || this.factorySaving()) return;
     const factory = this.factories().find(candidate => candidate.id === factoryId);
     if (!factory) return;
-    this.factoryForm = { name: factory.name, address: factory.address ?? '' };
+    this.factoryForm = { name: factory.name, address_line: factory.address_line ?? '', city: factory.city ?? '', state: factory.state ?? '', pincode: factory.pincode ?? '' };
     this.editingFactoryId.set(factory.id);
     this.error.set('');
     this.success.set('');
@@ -1957,11 +2004,15 @@ export class App {
   }
 
   private resetFactoryForm(): void {
-    this.factoryForm = { name: '', address: '' };
+    this.factoryForm = { name: '', address_line: '', city: '', state: '', pincode: '' };
     this.editingFactoryId.set(null);
   }
 
   saveBroker(): void {
+    if (brokerForm.pincode.trim() && !/^\d{6}$/.test(brokerForm.pincode.trim())) {
+      this.error.set('Enter a valid 6-digit PIN code.');
+      return;
+    }
     const name = this.brokerForm.name.trim();
     if (this.brokerSaving() || !name) return;
 
@@ -1975,7 +2026,10 @@ export class App {
     const payload = {
       name,
       phone,
-      address: this.brokerForm.address.trim() || null,
+      address_line: this.brokerForm.address_line.trim() || null,
+      city: this.brokerForm.city.trim() || null,
+      state: this.brokerForm.state.trim() || null,
+      pincode: this.brokerForm.pincode.trim() || null,
       default_brokerage_rate: Number(this.brokerForm.default_brokerage_rate),
     };
     this.brokerSaving.set(true);
@@ -2102,7 +2156,7 @@ export class App {
       name: broker.name,
       country_code: contact.country_code,
       phone: contact.phone,
-      address: broker.address ?? '',
+      address_line: broker.address_line ?? '', city: broker.city ?? '', state: broker.state ?? '', pincode: broker.pincode ?? '',
       default_brokerage_rate: broker.default_brokerage_rate,
     };
     this.editingBrokerId.set(broker.id);
@@ -2116,7 +2170,7 @@ export class App {
   }
 
   private resetBrokerForm(): void {
-    this.brokerForm = { name: '', country_code: '+91', phone: '', address: '', default_brokerage_rate: 2 };
+    this.brokerForm = { name: '', country_code: '+91', phone: '', address_line: '', city: '', state: '', pincode: '', default_brokerage_rate: 2 };
     this.editingBrokerId.set(null);
   }
 
