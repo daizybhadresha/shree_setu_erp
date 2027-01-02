@@ -241,8 +241,7 @@ export class App {
   { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
 readonly factoryFields: MasterDataField[] = [
     { key: 'name', label: 'Factory name *', type: 'text', required: true, maxLength: 160, placeholder: 'Factory name' },
-    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code' },
-    { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
+     { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area' },
     { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City' },
     { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State' },  ];
   readonly countryCodeOptions = [
@@ -277,8 +276,7 @@ readonly brokerFields: MasterDataField[] = [
   { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code', optionalLabel: 'Optional' },
 readonly legalEntityFields: MasterDataField[] = [
     { key: 'legal_name', label: 'Legal name *', type: 'text', required: true, maxLength: 200, placeholder: 'Registered legal name' },
-    { key: 'pincode', label: 'PIN code', type: 'text', maxLength: 6, pattern: '[0-9]{6}', placeholder: '6-digit PIN code', optionalLabel: 'Optional' },
-    { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area', optionalLabel: 'Optional' },
+     { key: 'address_line', label: 'Address line / area', type: 'textarea', placeholder: 'Building, street, area', optionalLabel: 'Optional' },
     { key: 'city', label: 'City', type: 'text', maxLength: 120, placeholder: 'City', optionalLabel: 'Optional' },
     { key: 'state', label: 'State', type: 'text', maxLength: 120, placeholder: 'State', optionalLabel: 'Optional' },    { key: 'mobile_number', label: 'Mobile number', type: 'text', maxLength: 40, placeholder: '+91 9876543210', optionalLabel: 'Optional' },
     { key: 'email', label: 'Email', type: 'text', maxLength: 254, placeholder: 'accounts@company.com', optionalLabel: 'Optional' },
@@ -1303,7 +1301,7 @@ readonly legalEntityFields: MasterDataField[] = [
       city: '',
       state: '',
       pincode: '',
-      mobile_number: ''
+      mobile_number: '',
       email: '',
       bank_account_holder: '',
       bank_name: '',
