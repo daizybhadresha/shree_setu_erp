@@ -128,14 +128,14 @@ function activeFilter(query: unknown) {
 }
 
 function partyOut(p: any) {
-  return { id:p.id, name:p.name, phone:p.phone, address:p.address, gst_number:p.gstNumber, is_active:p.isActive };
+  return { id:p.id, name:p.name, phone:p.phone, address:p.address, address_line:p.addressLine, city:p.city, state:p.state, pincode:p.pincode, gst_number:p.gstNumber, is_active:p.isActive };
 }
 function brokerOut(p: any) {
-  return { id:p.id, name:p.name, phone:p.phone, address:p.address,
+  return { id:p.id, name:p.name, phone:p.phone, address:p.address, address_line:p.addressLine, city:p.city, state:p.state, pincode:p.pincode,
     default_brokerage_rate:Number(p.defaultBrokerageRate), is_active:p.isActive };
 }
 function factoryOut(p: any) {
-  return { id:p.id, name:p.name, address:p.address, is_active:p.isActive };
+  return { id:p.id, name:p.name, address:p.address, address_line:p.addressLine, city:p.city, state:p.state, pincode:p.pincode, is_active:p.isActive };
 }
 function categoryOut(p: any) {
   return { id:p.id, name:p.name, is_active:p.isActive };
@@ -147,7 +147,7 @@ function itemOut(p: any) {
 }
 function legalEntityOut(p: any) {
   return {
-    id:p.id, legal_name:p.legalName, address:p.address, mobile_number:p.mobileNumber, email:p.email,
+    id:p.id, legal_name:p.legalName, address:p.address, address_line:p.addressLine, city:p.city, state:p.state, pincode:p.pincode, mobile_number:p.mobileNumber, email:p.email,
     bank_account_holder:p.bankAccountHolder, bank_name:p.bankName, bank_branch:p.bankBranch,
     bank_account_number:p.bankAccountNumber, bank_ifsc:p.bankIfsc, pan:p.pan, gstin:p.gstin,
     entity_type:p.entityType, status:p.status
@@ -172,7 +172,7 @@ mastersRouter.post("/parties", async (req, res) => {
   try {
     const row = await prisma.party.create({ data: {
       organisationId: orgId(req.user!), name: body.name, phone: body.phone,
-      address: body.address, gstNumber: body.gst_number
+      addressLine:body.address_line, city:body.city, state:body.state, pincode:body.pincode, gstNumber: body.gst_number
     }});
     res.status(201).json(partyOut(row));
   } catch (e) { if (!dbConflict(e,res,"Party name already exists")) throw e; }
@@ -183,7 +183,7 @@ mastersRouter.patch("/parties/:party_id", requireRoles("admin"), async (req, res
   try {
     const result = await prisma.party.updateMany({
       where: { id:routeParam(routeParam(req.params.party_id)), organisationId:orgId(req.user!) },
-      data: { name:body.name, phone:body.phone, address:body.address, gstNumber:body.gst_number }
+      data: { name:body.name, phone:body.phone, addressLine:body.address_line, city:body.city, state:body.state, pincode:body.pincode, gstNumber:body.gst_number }
     });
     if (!result.count) { res.status(404).json({detail:"Party not found"}); return; }
     res.json(partyOut(await prisma.party.findFirstOrThrow({where:{id:routeParam(routeParam(req.params.party_id)), organisationId:orgId(req.user!)}})));
@@ -211,7 +211,7 @@ mastersRouter.get("/brokers", async(req,res)=>{
 mastersRouter.post("/brokers", async(req,res)=>{
   const body=parseBody(brokerSchema,req.body,res);if(!body)return;
   try{
-    const row=await prisma.broker.create({data:{organisationId:orgId(req.user!),name:body.name,phone:body.phone,address:body.address,defaultBrokerageRate:body.default_brokerage_rate}});
+    const row=await prisma.broker.create({data:{organisationId:orgId(req.user!),name:body.name,phone:body.phone,addressLine:body.address_line,city:body.city,state:body.state,pincode:body.pincode,defaultBrokerageRate:body.default_brokerage_rate}});
     res.status(201).json(brokerOut(row));
   }catch(e){if(!dbConflict(e,res,"Broker name already exists"))throw e;}
 });
@@ -219,7 +219,7 @@ mastersRouter.patch("/brokers/:broker_id",requireRoles("admin"),async(req,res)=>
   const id=routeParam(routeParam(req.params.broker_id));if(invalidId(id,res))return;
   const body=parseBody(brokerSchema,req.body,res);if(!body)return;
   try{
-    const r=await prisma.broker.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name,phone:body.phone,address:body.address,defaultBrokerageRate:body.default_brokerage_rate}});
+    const r=await prisma.broker.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name,phone:body.phone,addressLine:body.address_line,city:body.city,state:body.state,pincode:body.pincode,defaultBrokerageRate:body.default_brokerage_rate}});
     if(!r.count){res.status(404).json({detail:"Broker not found"});return;}
     res.json(brokerOut(await prisma.broker.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
   }catch(e){if(!dbConflict(e,res,"Broker name already exists"))throw e;}
@@ -245,12 +245,12 @@ mastersRouter.get("/factories",async(req,res)=>{
 });
 mastersRouter.post("/factories",async(req,res)=>{
   const body=parseBody(factorySchema,req.body,res);if(!body)return;
-  try{const row=await prisma.factory.create({data:{organisationId:orgId(req.user!),name:body.name,address:body.address}});res.status(201).json(factoryOut(row));}
+  try{const row=await prisma.factory.create({data:{organisationId:orgId(req.user!),name:body.name,addressLine:body.address_line,city:body.city,state:body.state,pincode:body.pincode}});res.status(201).json(factoryOut(row));}
   catch(e){if(!dbConflict(e,res,"Factory name already exists"))throw e;}
 });
 mastersRouter.patch("/factories/:factory_id",requireRoles("admin"),async(req,res)=>{
   const id=routeParam(routeParam(req.params.factory_id));if(invalidId(id,res))return;const body=parseBody(factorySchema,req.body,res);if(!body)return;
-  try{const r=await prisma.factory.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name,address:body.address}});
+  try{const r=await prisma.factory.updateMany({where:{id,organisationId:orgId(req.user!)},data:{name:body.name,addressLine:body.address_line,city:body.city,state:body.state,pincode:body.pincode}});
     if(!r.count){res.status(404).json({detail:"Factory not found"});return;}
     res.json(factoryOut(await prisma.factory.findFirstOrThrow({where:{id,organisationId:orgId(req.user!)}})));
   }catch(e){if(!dbConflict(e,res,"Factory name already exists"))throw e;}
@@ -341,7 +341,7 @@ mastersRouter.get("/legal-entities",async(req,res)=>{
 mastersRouter.post("/legal-entities",requireRoles("admin"),async(req,res)=>{
   const body=parseBody(legalEntitySchema,req.body,res);if(!body)return;
   try{const row=await prisma.legalEntity.create({data:{
-    organisationId:orgId(req.user!),legalName:body.legal_name,address:body.address,mobileNumber:body.mobile_number,email:body.email,
+    organisationId:orgId(req.user!),legalName:body.legal_name,addressLine:body.address_line,city:body.city,state:body.state,pincode:body.pincode,mobileNumber:body.mobile_number,email:body.email,
     bankAccountHolder:body.bank_account_holder,bankName:body.bank_name,bankBranch:body.bank_branch,bankAccountNumber:body.bank_account_number,
     bankIfsc:body.bank_ifsc||null,pan:body.pan,gstin:body.gstin||null,entityType:body.entity_type,status:body.status
   }});res.status(201).json(legalEntityOut(row));}
